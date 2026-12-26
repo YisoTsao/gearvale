@@ -11,6 +11,7 @@ def add(n,im,ax,ay): bb=im.getchannel('A').point(lambda v:255*(v>4)).getbbox(); 
 def roof(n): # 屋頂染色層：中性色的屋頂，透明度取自遮罩；遊戲用 名稱~ 疊上去染色
     a=np.asarray(Image.open(T+n+'.png').convert('RGBA')).copy(); m=np.asarray(Image.open(T+n+'_m.png').convert('RGBA')).astype('f4'); a[...,3]=(np.clip(m[...,0]/249,0,1)*(m[...,3]/255)*a[...,3]).round(); return Image.fromarray(a)
 for n,(w,h,ax,ay) in mt.items():
+    if n=='tufts': im=soft(Image.open(T+n+'.png')); im.save(A+'tufts.webp',quality=82,method=4); continue # 草叢地磚自己一張，才能重複鋪
     if n.endswith('_m'): im=roof(n[:-2]); im.getchannel('A').point(lambda v:255*(v>4)).getbbox() and add(n[:-2]+'~',im,ax,ay)
     else: add(n,soft(Image.open(T+n+'.png')),ax,ay)
 for n,(w,h,ax,ay) in ms.items():
@@ -24,7 +25,7 @@ def comp(p,name):
     for n,z in p: w,h,ax,ay=mt[n]; im=Image.open(T+n+'.png').convert('RGBA'); a=np.asarray(im).copy(); a[...,3][(a[...,:3].max(-1)<40)&(a[...,3]<200)]=0; B.alpha_composite(Image.fromarray(a),(int(450-ax),int(600-ay-z*78.4)))
     B=B.crop(B.getchannel('A').point(lambda v:255*(v>90)).getbbox()); B.thumbnail((150,120),Image.LANCZOS); B.save(A+f'u_{name}.webp',quality=92)
 for k in('smelt','tube','gear','tire','bike','wire','cabin'): comp([(f'g_{k}',0),(f'r_{k}',1.02)],k)
-comp([('g_h1',0),('r_h1',1.02)],'house'); comp([('mine_1',0)],'mine'); comp([('rubber_1',0)],'rubber'); comp([('copper_1',0)],'copper'); comp([('station',0),('stationT',0)],'station'); comp([('hall',0)],'hall')
+comp([('g_h1',0),('r_h1',1.02)],'house'); comp([('mine_1',0)],'mine'); comp([('rubber_1',0)],'rubber'); comp([('copper_1',0)],'copper'); comp([('station',0),('stationT',0)],'station'); comp([('hall',0)],'hall'); comp([('depot',0)],'depot')
 L.sort(key=lambda t:-t[1].height); P=2048; pages=[]; fr={}
 for n,im,ax,ay in L:
     w,h=im.width+4,im.height+4

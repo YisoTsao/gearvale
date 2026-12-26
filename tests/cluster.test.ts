@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import atlas from '../src/data/atlas.json'
 import { Clusters, detect, doors, type Lot, type XY } from '../src/sim/cluster'
 import { ITEMS } from '../src/sim/data'
-import { AREA, idx, inside, xOf, yOf } from '../src/sim/map'
+import { AREA, idx, inHome as inside, xOf, yOf } from '../src/sim/map'
 import { Sim, spin, VER, type Save } from '../src/sim/sim'
 import { alone, merged } from '../src/render/house'
 import { put, road, run } from './helpers'
@@ -89,7 +89,7 @@ describe('可逆的建築群', () => {
 describe('存檔', () => {
   it('朝向、拆分狀態讀回相同，建築群算出一樣的結果', () => { const s = rich(), B = homes(s, [[0, 0], [1, 0], [2, 0], [0, 1]]); homes(s, L3, 28, 30); s.rotate(B[2]!.id); const [p] = homes(s, [[0, 0], [1, 0]], 4, 22); s.split(p!.id); const o = s.save(), q = Sim.load(JSON.parse(JSON.stringify(o)) as Save), f = (z: Sim) => [...z.groups.all.values()].map((g) => [g.id, g.ids, g.shape, g.look, g.rot, [...g.at]]).sort(); expect(o.ver).toBe(VER); expect(q.save().blds).toEqual(o.blds); expect(f(q)).toEqual(f(s)); expect(q.group(p!.id)).toBeUndefined(); sound(q) })
   it('上一版的真實存檔：建築、庫存、街道、送貨員都在，相鄰的民宅自動融合', () => {
-    const o = JSON.parse(readFileSync(new URL('./fixtures/save-v3.json', import.meta.url), 'utf8')) as Save; expect(o.ver).toBe(3); const s = Sim.load(o), n = s.save(); expect(n.blds.map(({ rot: _r, solo: _s, ...b }) => b)).toEqual(o.blds); expect([n.road, n.order, n.got, n.carriers.length]).toEqual([o.road, o.order, o.got, o.carriers.length]); expect([...s.groups.all.values()].map((g) => g.shape).sort()).toEqual(['corner', 'pair']); sound(s); run(s, 60); sound(s)
+    const o = JSON.parse(readFileSync(new URL('./fixtures/save-v3.json', import.meta.url), 'utf8')) as Save; expect(o.ver).toBe(3); const s = Sim.load(o), n = s.save(); expect(n.blds.map(({ rot: _r, solo: _s, ...b }) => b)).toEqual(o.blds); expect([n.road.map((i) => [xOf(i), yOf(i)]), n.order, n.got, n.carriers.length]).toEqual([o.road.map((i) => [(i % 74) - 34, Math.floor(i / 74)]), o.order, o.got, o.carriers.length]); expect([...s.groups.all.values()].map((g) => g.shape).sort()).toEqual(['corner', 'pair']); sound(s); run(s, 60); sound(s)
   })
 })
 

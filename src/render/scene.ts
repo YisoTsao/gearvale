@@ -2,9 +2,10 @@ import 'pixi.js/unsafe-eval'
 import { Application, Container, Graphics, type ImageSource, Sprite, Text, Texture } from 'pixi.js'
 import { t as tr } from '../i18n'
 import { DEFS, DX, DY, type Craft, type Item, type Kind } from '../sim/data'
-import { AREA, FIX, FOUNT, MT, N, OX, PLAZA, SOIL, TREES, idx, inMt, inside, xOf, yOf } from '../sim/map'
-import { OPEN_MT, POWERED } from '../sim/orders'
-import type { Bld, Ev, FloorKind, Sim } from '../sim/sim'
+import { BRIDGE, CH, FOUNT, MT, PLAZA, TREES, WX, WY, ck, ckAt, cxOf, idx, inMt, xOf, yOf, type Tree } from '../sim/map'
+import { OPEN_MT, OPEN_WILD, POWERED } from '../sim/orders'
+import { Land, farChunk, veil } from './land'
+import { dock, type Bld, type Carrier, type Ev, type FloorKind, type Sim } from '../sim/sim'
 import type { Cluster, Lot } from '../sim/cluster'
 import { alone, merged, type Model } from './house'
 import { Perf } from './perf'
@@ -14,6 +15,8 @@ import { A, bubbleTex, cloudTex, load, loadAll, softTex, starTex, type Spr } fro
 
 export const HX = 32, HY = 16, HZ = 39.2, FH = 0.92
 export const MAXZ = 2
+/** 縮到這麼小就改畫遠景色塊 */
+export const FARZ = 0.34
 /** 礦山高地的高度；整張底圖的大小與左上角（世界座標） */
 export const HILL = 3
 const elev = (x: number) => (x < -8.6 ? HILL : 0)
@@ -28,11 +31,11 @@ const RIVER = [(y: number) => 48 + 1.7 * Math.sin((y - 20.5) / 7), (y: number) =
 /** 預覽用的建築：還沒蓋下去，或正要搬過去 */
 export type Shade = Lot
 export type Ghost = { k: 'set'; set: Shade[]; ok: boolean; join: { c: Cluster; lots: Lot[] } | null } | { k: 'road'; path: number[]; ok: boolean } | { k: 'rect'; x0: number; y0: number; x1: number; y1: number } | null
-const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? 5 : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
-interface BV { c: Container; sh: Sprite | null; key: string; pop: number; bub: Container | null; bk: string; puff: number; glow: Sprite; bad: number; show: Show | null; /** 造型：變了才彈一下，只換門窗不彈 */ form: string; floors: number; /** 屬於哪一種融合造型 */ team: string; smoke: Model['smoke'] }
+const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : k === 'depot' ? 2.7 : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? 5 : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
+interface BV { c: Container; sh: Sprite | null; key: string; pop: number; bub: Container | null; bk: string; puff: number; glow: Sprite; bad: number; show: Show | null; /** 造型：變了才彈一下，只換門窗不彈 */ form: string; floors: number; /** 屬於哪一種融合造型 */ team: string; /** 沒變就不用重算造型 */ sig: string; g: Cluster | undefined; smoke: Model['smoke'] }
 interface Tile { x: number; y: number; w: number; h: number; s: Sprite | null; src: ImageSource | null; on: boolean }
 interface LV { key: string; g: Graphics; cabs: Map<number, { c: Container; it: Sprite; sh: Sprite; man: Sprite }>; roofs: Sprite[]; py: Sprite[]; pts: [number, number, number][]; pre: number[]; len: number }
-interface CV { c: Container; body: Sprite; it: Sprite; x: number; y: number; t: number }
+interface CV { seen: number; c: Container; body: Sprite; it: Sprite; x: number; y: number; t: number }
 interface Walk { s: Sprite; a: number; b: number; p: number; d: number; v: number; ride: boolean; o: number; stop: number; k: number }
 
 export class Scene {
@@ -44,6 +47,11 @@ export class Scene {
   private links = new Map<string, number>(); private soft!: Texture; private warm!: Texture; private bubT: Texture[] = []; private sel = 0; private linkAt = 0; private bubAt = 0; private flags = new Graphics()
   private tiles: Tile[] = []; private lv = new Map<number, LV>(); private airS = new Container(); private airC = new Container(); private airR = new Container(); private mist = new Container(); private balloons: Sprite[] = []
   private pets: Walk[] = []; private jets: Sprite[] = []; private shine: { s: Sprite; o: number }[] = []; private birds: { s: Sprite[]; x: number; y: number; vx: number; vy: number; wait: number }[] = []; private wing!: Texture; private live = new Container(); private hintL = new Container(); private hintG = new Graphics()
+  /** 區塊：near 是要畫細節的，far 是縮很小時只畫色塊的；離開畫面就卸下圖片，經濟資料一直留在模擬裡 */
+  private land: Land | null = null; private near = new Set<number>(); private spans: { k: number; cx: number; cy: number; u0: number; u1: number; v0: number; v1: number }[] = []; private woods = new Map<number, { s: Sprite; i: number }[]>(); private wroad = new Map<number, { g: Graphics; h: number }>(); private wroadL = new Container(); private farL = new Container(); private farV = new Map<number, { g: Graphics; h: string }>(); private veilL = new Container(); private veilAt = ''; private dirty = false; far = false; private known = new Set<number>(); private rough = 0; private tuft!: ImageSource
+  get geo() { return this.sim.geo } get open() { return this.sim.order >= OPEN_WILD }
+  /** 除錯用：載入了幾個區塊、幾張遠景 */
+  loaded() { return { near: this.near.size, far: this.farV.size, woods: this.woods.size } }
   perf = new Perf(this); private hid: number[] = []
   onFrame: (dt: number) => void = () => {}; onView: () => void = () => {}
 
@@ -52,9 +60,9 @@ export class Scene {
     el.appendChild(this.app.canvas); this.app.stage.eventMode = 'none'; const L = await loadAll(prog); this.spr = L.spr
     const g = new Sprite(new Texture({ source: L.g })); g.setSize(GW, GH); this.ground.addChild(g); this.ground.position.set(GX, GY); const k = GW / A.gw
     for (let y = 0; y < A.gh; y += A.gc) for (let x = 0; x < A.gw; x += A.gc) this.tiles.push({ x: Math.max(0, x - 1) * k, y: Math.max(0, y - 1) * k, w: A.gc * k, h: A.gc * k, s: null, src: null, on: false })
-    this.soft = softTex('255,255,255'); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
-    this.world.addChild(this.ground, this.live, this.roadG, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
-    for (const t of TREES) { const i = idx(t.x, t.y), n = t.k === 'o' ? `rock_${t.v % 3}` : t.k === 'f' ? `sap_${t.v % 3}` : t.k === 'c' ? `crock_${t.v % 3}` : t.k === 'p' ? `${['t_pine', 't_pine', 't_leaf2'][t.v % 3]}_${t.v % 3}` : `${['t_leaf1', 't_leaf3', 't_pink', 't_leaf2', 't_leaf1', 't_pine'][t.v % 6]}_${t.v % 3}`; if (this.spr[n]) { const s = this.mk(n, t.x + 0.5 + t.dx, t.y + 0.5 + t.dy); this.objs.addChild(s); this.trees.push({ s, i }) } }
+    this.tuft = await load('tufts.webp'); this.soft = softTex('255,255,255'); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
+    this.world.addChild(this.ground, this.live, this.roadG, this.wroadL, this.farL, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.veilL, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
+    this.raise(); for (const t of TREES) { const q = this.plant(t); if (q) this.trees.push(q) }
     const F = FOUNT.x + 1, G = FOUNT.y + 1; this.objs.addChild(this.mk('fount', F, G)); this.spin = this.mk('spin_0', F, G); this.spin.zIndex += 0.1; this.objs.addChild(this.spin)
     for (const [x, y, s] of [[16.6, 21.55, 1], [23.4, 21.55, 1], [16.6, 16.45, 1], [23.4, 16.45, 1]] as const) { const b = this.mk('bench', x, y); b.scale.x *= s; this.objs.addChild(b) }
     this.lamps = new Container(); const ct = cloudTex(); for (let q = 0; q < 6; q++) { const s = new Sprite(ct); s.anchor.set(0.5); s.scale.set(3 + (q % 3)); s.alpha = 0.26; s.position.set(-1700 + q * 800, -1500 + ((q * 733) % 2300)); this.clouds.addChild(s) }
@@ -63,21 +71,35 @@ export class Scene {
     this.hintL.addChild(this.hintG); this.lively()
     this.app.ticker.add((tk) => this.frame(Math.min(100, tk.deltaMS))); this.app.renderer.on('resize', () => { this.pan(0, 0) })
   }
-  reset(sim: Sim) { this.sim = sim; this.calm = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
+  reset(sim: Sim) { this.sim = sim; this.calm = true; this.strip(); this.raise(); this.moved = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
+  /** 一棵樹或一塊石頭 */
+  private plant(t: Tree): { s: Sprite; i: number } | null { const n = t.k === 'o' ? `rock_${t.v % 3}` : t.k === 'f' ? `sap_${t.v % 3}` : t.k === 'c' ? `crock_${t.v % 3}` : t.k === 'p' ? `${['t_pine', 't_pine', 't_leaf2'][t.v % 3]}_${t.v % 3}` : `${['t_leaf1', 't_leaf3', 't_pink', 't_leaf2', 't_leaf1', 't_pine'][t.v % 6]}_${t.v % 3}`; if (!this.spr[n]) return null; const s = this.mk(n, t.x + 0.5 + t.dx, t.y + 0.5 + t.dy); this.objs.addChild(s); return { s, i: idx(t.x, t.y) } }
+  /** 換一座城市或讀檔後，重新準備地面和區塊範圍 */
+  private raise() {
+    if (this.land) { this.world.removeChild(this.land.mesh); this.land.destroy() } const G = this.geo; this.land = new Land(G, this.tuft, [GX, GY, GX + GW, GY + GH]); this.world.addChildAt(this.land.mesh, 1); this.ground.visible = G.home; for (const t of this.trees) t.s.visible = G.home; this.spans = []
+    const add = (cx: number, cy: number) => { const X = WX + cx * CH, Y = WY + cy * CH; this.spans.push({ k: ck(cx, cy), cx, cy, u0: (X + Y) * HX, u1: (X + Y + 2 * CH) * HX, v0: (X - Y - CH) * HY - 170, v1: (X + CH - Y) * HY + 20 }) }; if (G.home) for (let cy = -1; cy <= 1; cy++) for (let cx = -4; cx < 0; cx++) add(cx, cy); for (let cy = G.y0; cy <= G.y1; cy++) for (let cx = G.x0; cx <= G.x1; cx++) add(cx, cy)
+  }
+  /** 清掉所有區塊的圖 */
+  private strip() { for (const L of this.woods.values()) for (const q of L) q.s.destroy(); this.woods.clear(); for (const q of this.wroad.values()) q.g.destroy(); this.wroad.clear(); for (const q of this.farV.values()) q.g.destroy(); this.farV.clear(); this.veilL.removeChildren().forEach((q) => q.destroy({ children: true })); this.veilAt = ''; this.near.clear(); this.known.clear(); this.rough = 0 }
   private kill(b: BV) { b.show?.end(); b.c.destroy({ children: true }); b.sh?.destroy(); b.bub?.destroy({ children: true }); b.glow.destroy() }
   private mk(n: string, x: number, y: number, z = 0) { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); const [u, v] = this.px(x, y, z); s.position.set(u, v); s.zIndex = x - y; return s }
   get w() { return this.app.screen.width } get h() { return this.app.screen.height }
   /** 地面座標轉畫面座標；礦山側自動墊高 */
-  px(x: number, y: number, z = 0): [number, number] { return this.raw(x, y, z + elev(x)) }
+  px(x: number, y: number, z = 0): [number, number] { return this.raw(x, y, z + (this.sim.geo.home ? elev(x) : 0)) }
   private raw(x: number, y: number, z: number): [number, number] { return [(x + y) * HX, (x - y) * HY - z * HZ] }
   toScreen(x: number, y: number, z = 0) { const [a, b] = this.px(x, y, z); return { x: (a - this.cam.x) * this.cam.z + this.w / 2, y: (b - this.cam.y) * this.cam.z + this.h / 2 } }
   private un(px: number, py: number, z: number): [number, number] { const a = ((px - this.w / 2) / this.cam.z + this.cam.x) / HX, b = ((py - this.h / 2) / this.cam.z + this.cam.y + z * HZ) / HY; return [(a + b) / 2, (a - b) / 2] }
-  tileAt(px: number, py: number): [number, number] { const [u, v] = this.un(px, py, HILL); if (u < -8 && v > MT.y0 - 3 && v < MT.y1 + 4) return [Math.floor(u), Math.floor(v)]; const [x, y] = this.un(px, py, 0); return [Math.floor(x), Math.floor(y)] }
-  pick(px: number, py: number): number { for (let z = 4.5; z >= 0; z -= 0.12) for (const h of [HILL, 0]) { const [x, y] = this.un(px, py, z + h), a = Math.floor(x), b = Math.floor(y); if (!inside(a, b) || inMt(a, b) !== h > 0) continue; const q = this.sim.blds.get(this.sim.occ[idx(a, b)]!); if (q && z <= topOf(q.kind, q.floors.length)) return q.id } return 0 }
+  tileAt(px: number, py: number): [number, number] { const [u, v] = this.un(px, py, HILL); if (this.geo.home && u < -8 && v > MT.y0 - 3 && v < MT.y1 + 4) return [Math.floor(u), Math.floor(v)]; const [x, y] = this.un(px, py, 0); return [Math.floor(x), Math.floor(y)] }
+  pick(px: number, py: number): number { for (let z = 4.5; z >= 0; z -= 0.12) for (const h of [HILL, 0]) { const [x, y] = this.un(px, py, z + h), a = Math.floor(x), b = Math.floor(y); if (!this.geo.inside(a, b) || (this.geo.home && inMt(a, b)) !== h > 0) continue; const q = this.sim.blds.get(this.sim.occ[idx(a, b)]!); if (q && z <= topOf(q.kind, q.floors.length)) return q.id } return 0 }
 
   // ---------- 鏡頭 ----------
-  get minZ() { return Math.max(0.42, this.w / GW, this.h / GH) }
-  pan(dx: number, dy: number) { const c = this.cam; c.z = Math.max(c.z, this.minZ); c.x -= dx / c.z; c.y -= dy / c.z; const w = this.w / 2 / c.z, h = this.h / 2 / c.z; c.x = Math.max(GX + w, Math.min(GX + GW - w, c.x)); c.y = Math.max(GY + h, Math.min(GY + GH - h, c.y)); this.moved = true }
+  /** 鏡頭能去的範圍：前期只在手繪底圖裡；過橋之後包含開墾過的地和外圍一圈 */
+  private range(): [number, number, number, number] {
+    const G = this.geo; let R: [number, number, number, number] = G.home ? [GX, GY, GX + GW, GY + GH] : [9e9, 9e9, -9e9, -9e9]; if (G.home && !this.open) return R
+    for (const q of this.spans) { const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => this.sim.open.has(ck(q.cx + a!, q.cy + b!))); if (near) R = [Math.min(R[0], q.u0 - 200), Math.min(R[1], q.v0 - 200), Math.max(R[2], q.u1 + 200), Math.max(R[3], q.v1 + 200)] } return R
+  }
+  get minZ() { const [a, b, c, d] = this.range(); return this.geo.home && !this.open ? Math.max(0.42, this.w / GW, this.h / GH) : Math.max(0.1, Math.min(0.42, Math.min(this.w / (c - a), this.h / (d - b)))) }
+  pan(dx: number, dy: number) { const c = this.cam; c.z = Math.max(c.z, this.minZ); c.x -= dx / c.z; c.y -= dy / c.z; const w = this.w / 2 / c.z, h = this.h / 2 / c.z; const [a, b, e, f] = this.range(); c.x = e - a < 2 * w ? (a + e) / 2 : Math.max(a + w, Math.min(e - w, c.x)); c.y = f - b < 2 * h ? (b + f) / 2 : Math.max(b + h, Math.min(f - h, c.y)); this.moved = true }
   zoomAt(px: number, py: number, f: number) { const c = this.cam, z = Math.max(this.minZ, Math.min(MAXZ, c.z * f)), ax = (px - this.w / 2) / c.z + c.x, ay = (py - this.h / 2) / c.z + c.y; c.z = z; c.x = ax - (px - this.w / 2) / z; c.y = ay - (py - this.h / 2) / z; this.pan(0, 0) }
   private fly: { a: [number, number, number]; b: [number, number, number]; t: number } | null = null
   /** 鏡頭帶去看一眼再回來；玩家一動手就停 */
@@ -93,30 +115,32 @@ export class Scene {
 
   // ---------- 地圖與建築 ----------
   private rebuild() {
-    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.roads(); const Y = yards(s); for (const t of this.trees) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
-    for (const [id, v] of this.bv) if (!s.blds.has(id)) { this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
-    const was = new Set(this.bv.keys())
-    for (const b of s.blds.values()) {
-      const g = s.group(b.id), m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}`; let v = this.bv.get(b.id); if (v?.key === key) continue
-      const fresh = this.t > 500 && !this.calm && v?.form !== form, F = b.floors.length, old = v?.floors ?? 0, still = v?.form.startsWith(`${b.x},${b.y},${b.rot},`), team = `${g ? `${g.shape}${g.look}` : ''}`
+    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.dirty = false; this.scan(); this.roads(); const by = s.byChunk(), here: Bld[] = []; for (const k of this.near) { const L = by.get(k); if (L) here.push(...L) } const Y = yards(s, here); for (const L of [this.trees, ...this.woods.values()]) for (const t of L) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => this.geo.inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = (L !== this.trees || this.geo.home) && !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
+    for (const [id, v] of this.bv) { const b = s.blds.get(id); if (b && this.near.has(ckAt(b.x, b.y))) continue; if (!b) this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
+    const was = new Set(this.bv.keys()), first = !this.bv.size || this.calm; let left = first ? 900 : 160
+    for (const b of here) {
+      const g = s.group(b.id), sig = `${b.x},${b.y},${b.rot},${b.v},${b.floors.join()},${s.roads}`, h = this.bv.get(b.id); if (h && h.sig === sig && h.g === g) continue; const novel = !h && !this.known.has(b.id); if (!h && !novel && left-- <= 0) { this.dirty = true; continue }
+      const m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}`; let v = h; if (v?.key === key) { v.sig = sig; v.g = g; continue }
+      const fresh = this.t > 500 && !this.calm && (v ? v.form !== form : novel), F = b.floors.length, old = v?.floors ?? 0, still = v?.form.startsWith(`${b.x},${b.y},${b.rot},`), team = `${g ? `${g.shape}${g.look}` : ''}`
       // 新蓋的從地基開始；加高只蓋上面幾層；民宅併進整棟時只換屋頂；其他（搬移、轉向、拆分）輕輕彈一下
       const from = !v ? 0 : still && old < F ? old : still && team && v.team !== team ? (s.recipe(b.id) ? 0 : F) : -1; if (v) this.kill(v)
       const [cx, cy] = [b.x + b.n / 2, b.y + b.n / 2], [sx, sy] = this.px(cx, cy), c = m ? this.stack(m) : this.body(b.kind, b.floors); c.position.set(sx, sy); c.zIndex = cx - cy; this.objs.addChild(c)
       const near = Math.abs(sx - this.cam.x) < this.w / 2 / this.cam.z + 120 && Math.abs(sy - this.cam.y) < this.h / 2 / this.cam.z + 160, play = fresh && from >= 0 && near && !this.quick && !this.lowMotion && this.busy() < 40
-      const same = (x: number, y: number) => { const q = g && inside(x, y) ? s.blds.get(s.occ[idx(x, y)]!) : undefined; return !!q && s.group(q.id) === g }, show = play ? new Show(c, this.spr, edges(b, same), floor(b, same), from, F, Math.max(F, Math.ceil(topOf(b.kind, F) / FH - 1)), 0.1, FH, HZ, !!g && g.look !== 'works' && g.ids.some((q) => q !== b.id && was.has(q)), (x, y, z) => this.raw(x, y, z)) : null; if (fresh && this.lowMotion) c.alpha = 0
+      const same = (x: number, y: number) => { const q = g && this.geo.inside(x, y) ? s.blds.get(s.occ[idx(x, y)]!) : undefined; return !!q && s.group(q.id) === g }, show = play ? new Show(c, this.spr, edges(b, same), floor(b, same), from, F, Math.max(F, Math.ceil(topOf(b.kind, F) / FH - 1)), 0.1, FH, HZ, !!g && g.look !== 'works' && g.ids.some((q) => q !== b.id && was.has(q)), (x, y, z) => this.raw(x, y, z)) : null; if (fresh && this.lowMotion) c.alpha = 0
       let sh: Sprite | null = null; const n = `sh${b.n}_${b.floors.length}`; if (this.spr[n] && (g || b.kind !== 'mine' && b.kind !== 'rubber' && b.kind !== 'copper') && b.kind !== 'station') { sh = this.mk(n, cx, cy); this.shL.addChild(sh) }
       const glow = new Sprite(this.warm); glow.anchor.set(0.5); glow.position.set(sx, sy - 14 - b.floors.length * 14); glow.scale.set(b.n * 1.5, b.n * 1.1); this.bldGlow.addChild(glow)
-      v = { c, sh, key, pop: fresh && !play && !this.quick && !this.lowMotion ? 0 : 1, show, team, bub: null, bk: '', puff: Math.random(), glow, bad: 0, form, floors: b.floors.length, smoke: m?.smoke ?? [] }; this.bv.set(b.id, v); if (fresh && !this.quick) this.puffAt(sx, sy, 6)
+      v = { c, sh, key, pop: fresh && !play && !this.quick && !this.lowMotion ? 0 : 1, show, team, sig, g, bub: null, bk: '', puff: Math.random(), glow, bad: 0, form, floors: b.floors.length, smoke: m?.smoke ?? [] }; this.bv.set(b.id, v); if (fresh && !this.quick) this.puffAt(sx, sy, 6)
     }
-    this.calm = false
+    this.calm = false; this.known = new Set(s.blds.keys())
     // 路燈、市集、旗桿
     this.lamps.destroy({ children: true }); this.lamps = new Container(); for (const q of this.deco) q.destroy(); this.deco = []; this.lampGlow.removeChildren().forEach((q) => q.destroy())
     const put = (n: string, x: number, y: number) => { const q = this.mk(n, x, y); this.objs.addChild(q); this.deco.push(q) }
     for (const q of Y.values()) { const n = `yd_${q.k}${q.v}`, x = q.x + 0.5, y = q.y + 0.5; put(n, x, y); for (const d of q.fence) { put(`fn_${q.k}${d}`, x, y); this.deco[this.deco.length - 1]!.zIndex += d === 0 || d === 3 ? 0.3 : -0.3 } }
     const lamp = (x: number, y: number) => { put('lamp', x, y); const [a, b] = this.px(x, y, 1.15), g = new Sprite(this.warm); g.anchor.set(0.5); g.position.set(a, b); g.scale.set(lit ? 1.6 : 1.5); if (lit) g.tint = 0xfff2cf; const h = new Sprite(this.warm); h.anchor.set(0.5); h.position.set(a, b + 45); h.scale.set(lit ? 3.7 : 3.4, lit ? 1.95 : 1.8); h.alpha = 0.6; this.lampGlow.addChild(g, h) }
-    const lit = s.order >= POWERED; if (s.order > 0) { for (const [x, y] of [[15.2, 16.2], [24.8, 16.2], [15.2, 21.8], [24.8, 21.8]] as const) lamp(x, y); for (let i = 0; i < AREA; i++) { if (!s.road[i]) continue; const x = xOf(i), y = yOf(i); if ((x * 2 + y * 3) % 5) continue; for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) { const j = idx(x + dx, y + dy); if (inside(x + dx, y + dy) && !s.walk(j)) { lamp(x + 0.5 + dx * 0.43, y + 0.5 + dy * 0.43); break } } } }
+    const mine = [...s.paved].filter((i) => this.near.has(ckAt(xOf(i), yOf(i))));
+    const lit = s.order >= POWERED; if (s.order > 0) { for (const [x, y] of [[15.2, 16.2], [24.8, 16.2], [15.2, 21.8], [24.8, 21.8]] as const) lamp(x, y); for (const i of mine) { const x = xOf(i), y = yOf(i); if ((x * 2 + y * 3) % 5) continue; for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) { const j = idx(x + dx, y + dy); if (this.geo.inside(x + dx, y + dy) && !s.walk(j)) { lamp(x + 0.5 + dx * 0.43, y + 0.5 + dy * 0.43); break } } } }
     // 路邊的花台、木箱、信箱、盆栽和水井；同一格的位置固定，不會每次重畫就換
-    for (let i = 0; i < AREA; i++) { if (!s.road[i]) continue; const x = xOf(i), y = yOf(i), h = (x * 7 + y * 11 + 500) % 9; if (h > 3 || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !FIX[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(`prop_${h}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }
+    for (const i of mine) { const x = xOf(i), y = yOf(i), h = (((x * 7 + y * 11 + 500) % 9) + 9) % 9; if (h > 3 || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return this.geo.inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !this.geo.fix[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(`prop_${h}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }
     if (s.order > 1) for (const [x, y] of [[15.45, 16.5], [24.55, 16.5], [15.45, 21.5], [24.55, 21.5]] as const) put('prop_3', x, y)
     if (s.order > 3) for (const [x, y] of [[18.2, 21.6], [21.8, 21.6], [18.2, 16.4], [21.8, 16.4]] as const) put('prop_0', x, y)
     if (s.order > 2) for (const [x, y, k] of [[16.4, 19.9, 0], [16.4, 18.3, 1], [22.9, 18.4, 2], [22.9, 20.0, 0]] as const) put(`stall_${k}`, x, y)
@@ -131,16 +155,25 @@ export class Scene {
   /** 把樓層和屋頂疊成一棟 */
   private body(k: Kind, floors: readonly FloorKind[], ghost = false): Container {
     const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; (s as Part).z = z; c.addChild(s) }
-    if (k === 'hall') add('hall'); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
+    if (k === 'hall') add('hall'); else if (k === 'depot') add('depot'); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
     else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
+  /** 街道依區塊分開畫，只重畫有變的那一塊 */
   private roads() {
-    const g = this.roadG.clear(), s = this.sim, nice = s.order > 2, W = (x: number, y: number) => inside(x, y) && s.walk(idx(x, y)), rnd = (x: number, y: number, k: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v) }
+    const s = this.sim, H = new Map<number, { h: number; L: number[] }>(), of = (k: number) => { let q = H.get(k); if (!q) H.set(k, (q = { h: s.order > 2 ? 1 : 0, L: [] })); return q }, homeK = -1
+    for (const i of s.paved) { const x = xOf(i), y = yOf(i), k = ckAt(x, y), mine = this.geo.home && cxOf(x) < 0 ? homeK : k; of(mine).L.push(i); for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const q = of(this.geo.home && cxOf(x + a) < 0 ? homeK : ckAt(x + a, y + b)); q.h = (q.h * 31 + i * 7 + a * 3 + b) | 0 } }
+    const base = `${H.get(homeK)?.h ?? 0},${s.order},${this.geo.home}`; if (this.roadAt !== base || !this.geo.home) { this.roadAt = base; const L = H.get(homeK)?.L ?? []; if (this.geo.home && this.open) for (let x = 62; x <= BRIDGE.x1; x++) L.push(idx(x, BRIDGE.y)); this.pave(this.roadG.clear(), L, true) }
+    for (const [k, q] of this.wroad) if (!this.near.has(k) || !H.has(k)) { q.g.destroy(); this.wroad.delete(k) }
+    for (const k of this.near) { const q = H.get(k); if (!q || k < 0) continue; const o = this.wroad.get(k); if (o?.h === q.h) continue; const g = o?.g ?? new Graphics(); if (!o) this.wroadL.addChild(g); this.pave(g.clear(), q.L, false); this.wroad.set(k, { g, h: q.h }) }
+  }
+  private roadAt = ''
+  private pave(g: Graphics, cells: number[], plaza: boolean) {
+    const s = this.sim, nice = s.order > 2, W = (x: number, y: number) => this.geo.inside(x, y) && s.walk(idx(x, y)), rnd = (x: number, y: number, k: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v) }
     const q = (x0: number, y0: number, x1: number, y1: number, c: number, a = 1) => g.poly([...this.px(x0, y0), ...this.px(x1, y0), ...this.px(x1, y1), ...this.px(x0, y1)]).fill({ color: c, alpha: a })
-    const T: [number, number][] = []; for (let i = 0; i < AREA; i++) if (s.road[i]) T.push([xOf(i), yOf(i)]); T.sort((a, b) => a[0] - a[1] - b[0] + b[1])
+    const T: [number, number][] = cells.map((i) => [xOf(i), yOf(i)]); T.sort((a, b) => a[0] - a[1] - b[0] + b[1])
     // 路緣：最底下一層投影，再來是淺色緣石
-    for (const [x, y] of T) q(x - 0.09, y - 0.13, x + 1.13, y + 1.05, 0x2f5a3a, nice ? 0.3 : 0.14); q(PLAZA.x0 - 0.18, PLAZA.y0 - 0.26, PLAZA.x1 + 1.26, PLAZA.y1 + 1.14, 0x2f5a3a, 0.3)
-    for (const [x, y] of T) q(x - 0.05, y - 0.05, x + 1.05, y + 1.05, nice ? 0xf6ecd6 : 0xb08a58, nice ? 1 : 0.55); q(PLAZA.x0 - 0.12, PLAZA.y0 - 0.12, PLAZA.x1 + 1.12, PLAZA.y1 + 1.12, 0xf6ecd6)
+    for (const [x, y] of T) q(x - 0.09, y - 0.13, x + 1.13, y + 1.05, 0x2f5a3a, nice ? 0.3 : 0.14); if (plaza) q(PLAZA.x0 - 0.18, PLAZA.y0 - 0.26, PLAZA.x1 + 1.26, PLAZA.y1 + 1.14, 0x2f5a3a, 0.3)
+    for (const [x, y] of T) q(x - 0.05, y - 0.05, x + 1.05, y + 1.05, nice ? 0xf6ecd6 : 0xb08a58, nice ? 1 : 0.55); if (plaza) q(PLAZA.x0 - 0.12, PLAZA.y0 - 0.12, PLAZA.x1 + 1.12, PLAZA.y1 + 1.12, 0xf6ecd6)
     const PAVE = [0xd8c7a3, 0xcebb95, 0xe2d4b4, 0xc9b999, 0xdccdb0]
     for (const [x, y] of T) {
       const e = 0.1, w = W(x - 1, y), o = W(x + 1, y), n = W(x, y + 1), f = W(x, y - 1), x0 = x + (w ? -0.01 : e), x1 = x + 1 - (o ? -0.01 : e), y0 = y + (f ? -0.01 : e), y1 = y + 1 - (n ? -0.01 : e)
@@ -155,6 +188,7 @@ export class Scene {
       }
     }
     // 廣場：滾邊、菱格地磚、環形拼花
+    if (!plaza) return
     const { x0, y0, x1, y1 } = PLAZA; q(x0, y0, x1 + 1, y1 + 1, 0xc7b288); q(x0 + 0.1, y0 + 0.1, x1 + 0.9, y1 + 0.9, 0xe9dcbf); q(x0 + 0.34, y0 + 0.34, x1 + 0.66, y1 + 0.66, 0xb7664c); q(x0 + 0.46, y0 + 0.46, x1 + 0.54, y1 + 0.54, 0xcbb78e)
     const S = 0.5, X0 = x0 + 0.5, Y0 = y0 + 0.5, X1 = x1 + 0.5, Y1 = y1 + 0.5; for (let v = Y0, j = 0; v < Y1 - 0.01; v += S, j++) for (let u = X0, i = 0; u < X1 - 0.01; u += S, i++) { const d = (i + j) % 4 === 0 || (i - j + 40) % 4 === 0; q(u + 0.012, v + 0.012, u + S - 0.012, v + S - 0.012, d ? 0xd9b48c : PAVE[Math.floor(rnd(i, j, 3) * 3)]! + 0x080808) }
     const c = this.px(FOUNT.x + 1, FOUNT.y + 1), ring = (r: number, col: number) => g.ellipse(c[0], c[1], r, r / 2).fill({ color: col }); ring(122, 0xf6ecd6); ring(117, 0xb7664c); ring(106, 0xf6ecd6)
@@ -162,7 +196,23 @@ export class Scene {
   }
 
   // ---------- 底圖分塊：只留畫面附近的清楚圖塊 ----------
+  /** 看得到哪些區塊；進來的先載入，離開夠遠才卸下 */
+  private scan() {
+    const c = this.cam, w = this.w / 2 / c.z, h = this.h / 2 / c.z, far = c.z < FARZ, hit = (q: { u0: number; u1: number; v0: number; v1: number }, m: number) => q.u1 > c.x - w - m && q.u0 < c.x + w + m && q.v1 > c.y - h - m && q.v0 < c.y + h + m; let change = far !== this.far; this.far = far; this.objs.visible = this.shL.visible = this.wroadL.visible = !far; if (far) this.farL.visible = true
+    const now = new Set<number>(); if (!far) for (const q of this.spans) if (hit(q, this.near.has(q.k) ? 420 : 90)) now.add(q.k); for (const k of now) if (!this.near.has(k)) change = true; for (const k of this.near) if (!now.has(k)) change = true
+    if (change) { this.near = now; this.dirty = true; for (const [k, L] of this.woods) if (!now.has(k)) { for (const q of L) q.s.destroy(); this.woods.delete(k) } this.sim.watch(now.size ? [...now] : []) } this.seen = this.spans.filter((q) => hit(q, 200))
+  }
+  private seen: Scene['spans'] = []; private farAt = ''
+  /** 每一幀最多做一點：地形小圖、樹、遠景色塊，才不會卡住 */
+  private stream() {
+    if (!this.land) return; this.land.mesh.visible = !this.geo.home || this.open; if (!this.land.mesh.visible && !this.far) { if (this.dirty) this.topo = -1; return } let n = this.rough++ ? 3 : 40, put = false; for (const q of this.seen) if (n && this.land.fill(q.cx, q.cy)) { n--; put = true } if (put) this.land.push(); this.land.tick(this.lowMotion ? 0 : this.t / 1000, this.cam.z)
+    let m = this.rough < 3 ? 12 : 1; if (!this.far) for (const q of this.seen) if (m && this.near.has(q.k) && !this.woods.has(q.k) && this.geo.has(q.cx, q.cy)) { m--; this.woods.set(q.k, this.geo.trees(q.cx, q.cy).map((t) => this.plant(t)).filter((t) => !!t)); this.dirty = true }
+    if (this.dirty) this.topo = -1; const key = `${[...this.sim.open].join()},${this.sim.order}`; if (key !== this.veilAt) { this.veilAt = key; this.veilL.removeChildren().forEach((q) => q.destroy({ children: true })); for (const q of this.spans) if (this.geo.has(q.cx, q.cy) && !this.sim.open.has(q.k)) this.veilL.addChild(veil(q.cx, q.cy, [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => this.sim.open.has(ck(q.cx + a!, q.cy + b!))), (x, y) => this.px(x, y))) }
+    // 遠景：看得到的區塊，內容變了才重畫
+    this.farL.visible = this.far; if (!this.far) return; const by = this.sim.byChunk(); let f = 6; const at = `${this.sim.topo}`; for (const q of this.seen) { if (!f) break; const o = this.farV.get(q.k); if (o && this.farAt === at) continue; const L = by.get(q.k) ?? [], h = `${this.sim.roads},${L.map((b) => `${b.id}.${b.floors.length}.${b.x}.${b.y}.${this.sim.group(b.id)?.v ?? b.v}.${this.sim.recipe(b.id) ? 1 : 0}`).join()}`; if (o?.h === h) continue; f--; o?.g.destroy(); const g = L.length || this.geo.has(q.cx, q.cy) || this.geo.home ? farChunk(this.sim, q.k, L, [...this.sim.paved], (x, y, z) => this.px(x, y, z)) : new Graphics(); g.zIndex = q.cx - q.cy; this.farL.addChild(g); this.farV.set(q.k, { g, h }) } if (f) this.farAt = at; this.farL.sortChildren()
+  }
   private view() {
+    this.scan(); if (!this.geo.home) return
     const c = this.cam, w = this.w / 2 / c.z, h = this.h / 2 / c.z, n = Math.round(A.gw / A.gc + 0.49), x0 = c.x - w - GX, x1 = c.x + w - GX, y0 = c.y - h - GY, y1 = c.y + h - GY
     this.tiles.forEach((t, k) => {
       const near = (m: number) => t.x < x1 + m && t.x + t.w > x0 - m && t.y < y1 + m && t.y + t.h > y0 - m
@@ -175,7 +225,7 @@ export class Scene {
   private unline(l: LV) { l.g.destroy(); for (const c of l.cabs.values()) { c.c.destroy({ children: true }); c.sh.destroy() } for (const q of [...l.roofs, ...l.py]) q.destroy() }
   /** 站體屋頂疊在纜繩上面，車廂進站時會被屋頂遮住 */
   private cables() {
-    this.airR.removeChildren().forEach((q) => q.destroy()); const s = this.sim; for (const b of s.blds.values()) if (b.kind === 'station') this.airR.addChild(this.mk('stationT', b.x + 1.5, b.y + 1.5)); this.airR.children.sort((a, b) => a.y - b.y)
+    this.airR.removeChildren().forEach((q) => q.destroy()); const s = this.sim; for (const b of [...s.stations(0), ...s.stations(1)]) this.airR.addChild(this.mk('stationT', b.x + 1.5, b.y + 1.5)); this.airR.children.sort((a, b) => a.y - b.y)
     for (const [id, l] of this.lv) { const L = s.lines.find((q) => q.a === id); if (!L || l.key !== `${L.a},${L.b}`) { this.unline(l); this.lv.delete(id) } }
     for (const L of s.lines) {
       if (this.lv.has(L.a)) continue; const a = s.blds.get(L.a)!, b = s.blds.get(L.b)!, ax = a.x + 1.5, ay = a.y + 1.5, bx = b.x + 1.5, by = b.y + 1.5, at = (x: number) => ay + ((by - ay) * (x - ax)) / (bx - ax), P: [number, number, number][] = [[ax, ay, CZ], [PXA, at(PXA), PYA + 0.2], [PXB, at(PXB), PYB + 0.2], [bx, by, HILL + CZ]], pts: [number, number, number][] = []
@@ -210,8 +260,8 @@ export class Scene {
   private alive(dt: number) {
     const on = !this.lowMotion, t = this.t / 1000, c = this.cam, near = c.z > 0.62; const [fx, fy] = this.px(FOUNT.x + 1, FOUNT.y + 1, 0.74), jet = on && near && this.sim.order > 0
     this.jets.forEach((q, k) => { q.visible = jet; if (!jet) return; const p = (t * 0.95 + k / 30 * 3.1) % 1, a = (k % 10) * 0.6283 + 0.3, r = 13 + p * 19; q.position.set(fx + Math.cos(a) * r, fy + (Math.sin(a) * r) / 2 - Math.sin(p * 2.6) * 9 + p * p * 17); q.scale.set(0.1 + p * 0.04, 0.13); q.alpha = p > 0.88 ? 0.3 : 0.95 })
-    this.live.visible = on; if (on) for (const q of this.shine) q.s.alpha = Math.max(0, Math.sin(t * 1.5 + q.o)) ** 3 * 0.75
-    if (on && c.z > 0.75) { const w = this.w / 2 / c.z + 80, h = this.h / 2 / c.z + 120; for (const q of this.trees) { const o = q.s; if (o.visible && Math.abs(o.x - c.x) < w && Math.abs(o.y - c.y) < h) o.skew.x = Math.sin(t * 1.1 + o.x * 0.013 + o.y * 0.02) * 0.022 } }
+    this.live.visible = on && this.geo.home; if (on) for (const q of this.shine) q.s.alpha = Math.max(0, Math.sin(t * 1.5 + q.o)) ** 3 * 0.75
+    if (on && c.z > 0.75) { const w = this.w / 2 / c.z + 80, h = this.h / 2 / c.z + 120; for (const L of [this.trees, ...this.woods.values()]) for (const q of L) { const o = q.s; if (o.visible && Math.abs(o.x - c.x) < w && Math.abs(o.y - c.y) < h) o.skew.x = Math.sin(t * 1.1 + o.x * 0.013 + o.y * 0.02) * 0.022 } }
     if (on) for (const b of this.birds) {
       if (b.wait > 0) { b.wait -= dt; if (b.wait <= 0) { const d = Math.random() < 0.5 ? 1 : -1; b.vx = d * (46 + Math.random() * 20); b.vy = -10 + Math.random() * 20; b.x = c.x - d * (this.w / 2 / c.z + 160); b.y = c.y + (Math.random() - 0.6) * (this.h / c.z) * 0.7 } continue }
       b.x += (b.vx * dt) / 1000; b.y += (b.vy * dt) / 1000; b.s.forEach((q, k) => { const r = Math.ceil(k / 2), sd = k % 2 ? 1 : -1, z = 0.42 + (k % 3) * 0.04; q.visible = true; q.position.set(b.x - Math.sign(b.vx) * r * 21, b.y + sd * r * 11 + Math.sin(t * 2 + k) * 3); q.scale.set(z, z * (0.35 + 0.75 * Math.abs(Math.sin(t * 5.5 + k * 0.8)))) })
@@ -223,17 +273,17 @@ export class Scene {
   /** 沿著街道往前走一步，到路口就挑方向；行人與貓狗共用 */
   private step(w: Walk, dt: number, rest: number, v: number) {
     const s = this.sim; if (w.stop <= 0) w.p += (dt / 1000) * v
-    if (w.p >= 1) { w.p = 0; w.a = w.b; const x = xOf(w.a), y = yOf(w.a), L = [0, 1, 3, 2].map((q) => (w.d + q) % 4).filter((d) => inside(x + DX[d]!, y + DY[d]!) && s.walk(idx(x + DX[d]!, y + DY[d]!))), P = L.filter((d) => d !== (w.d + 2) % 4); if (!w.ride && (FIX[w.a] === 1 || rest > 0.3) && Math.random() < rest) w.stop = 1500 + Math.random() * 5000; const M = P.length ? P : L; if (!M.length) return; w.d = Math.random() < 0.6 && M.includes(w.d) ? w.d : M[Math.floor(Math.random() * M.length)]!; w.b = idx(x + DX[w.d]!, y + DY[w.d]!) }
-    const ax = xOf(w.a), ay = yOf(w.a), x = ax + (xOf(w.b) - ax) * w.p + 0.5 + DY[w.d]! * w.o, y = ay + (yOf(w.b) - ay) * w.p + 0.5 - DX[w.d]! * w.o, [u, h] = this.px(x, y); w.s.position.set(u, h); w.s.zIndex = x - y
+    if (w.p >= 1) { w.p = 0; w.a = w.b; const x = xOf(w.a), y = yOf(w.a), L = [0, 1, 3, 2].map((q) => (w.d + q) % 4).filter((d) => this.geo.inside(x + DX[d]!, y + DY[d]!) && s.walk(idx(x + DX[d]!, y + DY[d]!))), P = L.filter((d) => d !== (w.d + 2) % 4); if (!w.ride && (this.geo.fix[w.a] === 1 || rest > 0.3) && Math.random() < rest) w.stop = 1500 + Math.random() * 5000; const M = P.length ? P : L; if (!M.length) return; w.d = Math.random() < 0.6 && M.includes(w.d) ? w.d : M[Math.floor(Math.random() * M.length)]!; w.b = idx(x + DX[w.d]!, y + DY[w.d]!) }
+    const ax = xOf(w.a), ay = yOf(w.a), x = ax + (xOf(w.b) - ax) * w.p + 0.5 + DY[w.d]! * w.o, y = ay + (yOf(w.b) - ay) * w.p + 0.5 - DX[w.d]! * w.o, [u, h] = this.px(x, y + this.bend(x, y)); w.s.position.set(u, h); w.s.zIndex = x - y
   }
 
   // ---------- 鎮民 ----------
   private people() {
-    const s = this.sim, want = this.lowMotion ? 6 : [8, 12, 20, 28, 36, 56, 56, 60, 66, 80][Math.min(9, s.order)]!, tiles: number[] = []; for (let i = 0; i < AREA; i++) if (s.walk(i)) tiles.push(i); while (this.walks.length > want) this.walks.pop()!.s.destroy()
+    const s = this.sim, want = this.lowMotion ? 6 : [8, 12, 20, 28, 36, 56, 56, 60, 66, 80][Math.min(9, s.order)]!, tiles = s.ways().filter((i) => this.near.has(ckAt(xOf(i), yOf(i)))); if (!tiles.length) return; while (this.walks.length > want) this.walks.pop()!.s.destroy()
     while (this.walks.length < want) { const k = this.walks.length, ride = k < Math.min(18, s.riders), a = tiles[Math.floor(Math.random() * tiles.length)]!, q = this.mk('peep0_01', 0, 0); this.objs.addChild(q); this.walks.push({ s: q, a, b: a, p: Math.random(), d: k % 4, v: 0.45 + Math.random() * 0.45, ride, o: Math.random() * 0.56 - 0.28, stop: 0, k }) }
     const pn = this.lowMotion ? 0 : Math.min(7, 2 + Math.floor(s.order * 0.7)); while (this.pets.length < pn) { const k = this.pets.length, a = tiles[Math.floor(Math.random() * tiles.length)]!, q = this.mk('pet0_01', 0, 0); this.objs.addChild(q); this.pets.push({ s: q, a, b: a, p: Math.random(), d: k % 4, v: 0.9, ride: false, o: k % 2 ? 0.36 : -0.36, stop: 0, k }) }
-    for (const w of this.pets) if (!s.walk(w.a) || !s.walk(w.b)) { w.a = w.b = tiles[Math.floor(Math.random() * tiles.length)]!; w.p = 0 }
-    this.walks.forEach((w, k) => { w.ride = k < Math.min(18, s.riders); if (!s.walk(w.a) || !s.walk(w.b)) { w.a = w.b = tiles[Math.floor(Math.random() * tiles.length)]!; w.p = 0 } })
+    for (const w of this.pets) if (!s.walk(w.a) || !s.walk(w.b) || !this.near.has(ckAt(xOf(w.a), yOf(w.a)))) { w.a = w.b = tiles[Math.floor(Math.random() * tiles.length)]!; w.p = 0 }
+    this.walks.forEach((w, k) => { w.ride = k < Math.min(18, s.riders); if (!s.walk(w.a) || !s.walk(w.b) || !this.near.has(ckAt(xOf(w.a), yOf(w.a)))) { w.a = w.b = tiles[Math.floor(Math.random() * tiles.length)]!; w.p = 0 } })
   }
   private stroll(dt: number) {
     for (const w of this.walks) {
@@ -243,16 +293,20 @@ export class Scene {
     }
   }
   private carriers(dt: number) {
-    const s = this.sim; for (const [id, v] of this.cv) if (!s.carriers.some((c) => c.id === id)) { v.c.destroy({ children: true }); this.cv.delete(id) }
-    for (const c of s.carriers) {
-      let v = this.cv.get(c.id); if (!v) { v = { c: new Container(), body: new Sprite(), it: new Sprite(), x: -1, y: 0, t: 0 }; v.body.scale.set(0.54); v.it.anchor.set(0.5); v.it.scale.set(0.21); v.c.addChild(v.body, v.it); this.objs.addChild(v.c); this.cv.set(c.id, v) }
-      const home = c.st === 'idle' && c.a >= 0 && s.blds.has(s.base(c)) && s.field(s.base(c))[c.a] === 0; v.c.visible = c.a >= 0 && c.st !== 'ride' && !home; if (!v.c.visible) { v.x = -1; continue }
+    const s = this.sim, now = ++this.beat, show = (c: Carrier) => {
+      if (c.b < 0 || this.far || !this.near.has(ckAt(xOf(c.b), yOf(c.b)))) return
+      let v = this.cv.get(c.id); if (!v) { v = { seen: now, c: new Container(), body: new Sprite(), it: new Sprite(), x: -999, y: 0, t: 0 }; v.body.scale.set(0.54); v.it.anchor.set(0.5); v.it.scale.set(0.21); v.c.addChild(v.body, v.it); this.objs.addChild(v.c); this.cv.set(c.id, v) }
+      v.seen = now; const base = s.blds.get(s.base(c)), home = c.st === 'idle' && c.a >= 0 && !!base && s.access(base).includes(c.a); v.c.visible = c.a >= 0 && c.st !== 'ride' && !home; if (!v.c.visible) { v.x = -999; return }
       const ax = xOf(c.a), ay = yOf(c.a), busy = c.wait || c.st === 'load' || c.st === 'unload' || c.st === 'idle', q = busy ? ((c.id % 5) - 2) * 0.15 : 0, tx = ax + ((xOf(c.b)) - ax) * c.p + 0.5 + DY[c.d]! * 0.2 + DX[c.d]! * q, ty = ay + ((yOf(c.b)) - ay) * c.p + 0.5 - DX[c.d]! * 0.2 + DY[c.d]! * q
-      if (v.x < 0) { v.x = tx; v.y = ty } const k = Math.min(1, dt * 0.014); v.x += (tx - v.x) * k; v.y += (ty - v.y) * k; v.t = busy ? 0 : v.t + dt
-      const a = this.spr[`${c.bike ? 'cyc' : 'cart'}${c.v}_${c.d}${busy ? 1 : Math.floor(v.t / (c.bike ? 110 : 130)) & 3}`]!; if (v.body.texture !== a.t) { v.body.texture = a.t; v.body.anchor.set(a.ax, a.ay) }
-      const [u, w] = this.px(v.x, v.y); v.c.position.set(u, w); v.c.zIndex = v.x - v.y; const n = c.n > 0; v.it.visible = n; if (n) { const o = c.bike ? -0.5 : 0.24, [ix, iy] = this.raw(DX[c.d]! * o, DY[c.d]! * o, 0.44); v.it.position.set(ix, iy); v.it.texture = this.spr[`i_${c.item}`]!.t }
+      if (v.x < -900 || Math.abs(v.x - tx) + Math.abs(v.y - ty) > 6) { v.x = tx; v.y = ty } const k = Math.min(1, dt * 0.014); v.x += (tx - v.x) * k; v.y += (ty - v.y) * k; v.t = busy ? 0 : v.t + dt
+      const a = this.spr[c.van ? `van${c.v & 3}_${c.d}${busy ? 0 : Math.floor(v.t / 110) & 1}` : `${c.bike ? 'cyc' : 'cart'}${c.v}_${c.d}${busy ? 1 : Math.floor(v.t / (c.bike ? 110 : 130)) & 3}`]!; if (v.body.texture !== a.t) { v.body.texture = a.t; v.body.anchor.set(a.ax, a.ay) }
+      const [u, w] = this.px(v.x, v.y + this.bend(v.x, v.y)); v.c.position.set(u, w); v.c.zIndex = v.x - v.y; const n = c.n > 0; v.it.visible = n; if (n) { const o = c.van ? -0.2 : c.bike ? -0.5 : 0.24, [ix, iy] = this.raw(DX[c.d]! * o, DY[c.d]! * o, c.van ? 0.78 : 0.44); v.it.position.set(ix, iy); v.it.texture = this.spr[`i_${c.item}`]!.t }
     }
+    for (const c of s.carriers) show(c); for (const c of s.vans) show(c); for (const [id, v] of this.cv) if (v.seen !== now) { v.c.destroy({ children: true }); this.cv.delete(id) }
   }
+  private beat = 0
+  /** 橋面畫在格線旁邊半格，過橋的人車跟著靠過去 */
+  private bend(x: number, y: number) { return this.geo.home && x > 42.5 && x < 62.5 && Math.abs(y - 19.5) < 0.9 ? -0.45 * Math.min(1, x - 42.5, 62.5 - x) : 0 }
   /** 收下模擬事件：隔牆直送、交貨、完成委託 */
   events(L: Ev[]) {
     for (const e of L) {
@@ -288,7 +342,7 @@ export class Scene {
   }
   ghost(q: Ghost) {
     this.ghostL.removeChildren().forEach((c) => c.destroy({ children: true })); for (const id of this.hid) { const v = this.bv.get(id); if (v) { v.c.visible = true; if (v.sh) v.sh.visible = true } } this.hid = []; const g = this.gridG.clear(); if (!q) return; const top = new Graphics(), s = this.sim
-    const grid = (cx: number, cy: number, r: number, soil = 0) => { for (let y = 0; y < N; y++) for (let x = -OX; x < N; x++) { if (!inside(x, y)) continue; const i = idx(x, y); if (soil && SOIL[i] === soil && !s.occ[i] && !s.road[i]) this.poly(g, x + 0.04, y + 0.04, x + 0.96, y + 0.96).fill({ color: 0xf0ae3c, alpha: 0.42 }); else if (Math.hypot(x - cx, y - cy) <= r && !s.occ[i] && !FIX[i] && !s.road[i]) this.poly(g, x, y, x + 1, y + 1).stroke({ width: 1, color: 0xffffff, alpha: 0.4 }) } }
+    const grid = (cx: number, cy: number, r: number, soil = 0) => { const R = Math.ceil(soil ? 22 : r) + 1, X = Math.floor(cx), Y = Math.floor(cy); for (let y = Y - R; y <= Y + R; y++) for (let x = X - R; x <= X + R; x++) { if (!this.geo.inside(x, y) || s.shut(x, y)) continue; const i = idx(x, y); if (soil && this.geo.soil[i] === soil && !s.occ[i] && !s.road[i]) this.poly(g, x + 0.04, y + 0.04, x + 0.96, y + 0.96).fill({ color: 0xf0ae3c, alpha: 0.42 }); else if (Math.hypot(x - cx, y - cy) <= r && !s.occ[i] && !this.geo.fix[i] && !s.road[i]) this.poly(g, x, y, x + 1, y + 1).stroke({ width: 1, color: 0xffffff, alpha: 0.4 }) } }
     if (q.k === 'set') {
       const c = q.ok ? 0x3fa26b : 0xc6492f, f = q.set[0]!, L: Container[] = [], join = q.ok ? q.join : null, own = new Set(q.set.map((b) => b.id)), lots = join ? join.lots : [], doors = join ? s.doors(lots) : []; grid(f.x + f.n / 2, f.y + f.n / 2, 6, DEFS[f.kind].soil)
       for (const b of q.set) this.poly(top, b.x, b.y, b.x + b.n, b.y + b.n).fill({ color: c, alpha: 0.4 }).stroke({ width: 3, color: c })
@@ -301,11 +355,11 @@ export class Scene {
     else { this.poly(top, Math.min(q.x0, q.x1), Math.min(q.y0, q.y1), Math.max(q.x0, q.x1) + 1, Math.max(q.y0, q.y1) + 1).fill({ color: 0xc6492f, alpha: 0.35 }).stroke({ width: 3, color: 0xc6492f }); this.ghostL.addChild(top) }
   }
   private bubbles() {
-    const s = this.sim, cut = new Map(s.issues().map((q) => [q.b, q])), g = this.hintG.clear(); let shown = 0
+    const s = this.sim, cut = new Map(s.issues().map((q) => [q.b, q])); if (s.big && this.cam.z > 0.5) { let n = 40; for (const id of this.bv.keys()) { const b = s.blds.get(id); if (!b || dock(b) || b.kind === 'hall') continue; const q = s.trouble(b); if (q) cut.set(id, q); if (!n--) break } } const g = this.hintG.clear(); let shown = 0
     // 建議鋪的格子：前幾個委託一直顯示，之後選到那棟才顯示
     for (const q of cut.values()) if (q.path.length && (s.order < 4 || q.b === this.sel || q.at === this.sel || q.to === this.sel) && shown++ < 3) for (const i of q.path) this.poly(g, xOf(i) + 0.08, yOf(i) + 0.08, xOf(i) + 0.92, yOf(i) + 0.92).fill({ color: 0xf0ae3c, alpha: 0.55 }).stroke({ width: 2.5, color: 0xfff9ea })
-    for (const b of s.blds.values()) {
-      const v = this.bv.get(b.id); if (!v || b.kind === 'hall') continue; if (b.kind === 'station') { v.bub?.destroy({ children: true }); v.bub = null; continue }
+    for (const [id, v] of this.bv) {
+      const b = s.blds.get(id); if (!b || b.kind === 'hall') continue; if (dock(b)) { v.bub?.destroy({ children: true }); v.bub = null; continue }
       // 整群共用出入口，泡泡掛在第一棟就好
       const q = b.kind !== 'house' || (s.group(b.id)?.id ?? b.id) === b.id ? cut.get(b.id) : undefined; let k = ''; if (q) k = `!${q.k},${q.item ?? ''}`; else if (b.kind !== 'house') { const m = b.work.find((w) => w.st === 1 && w.miss), full = b.work.some((w) => w.st === 2); if (m) k = m.miss!; else if (full && b.work.every((w) => w.st !== 0)) k = 'full' }
       v.bad = k ? v.bad + 400 : 0; if (k && v.bad < (q ? 900 : 3000)) k = v.bub ? k : ''; if (k === v.bk) continue; v.bk = k; v.bub?.destroy({ children: true }); v.bub = null; if (!k) continue
@@ -317,7 +371,7 @@ export class Scene {
   // ---------- 每幀 ----------
   private frame(dt: number) { const t = performance.now(); this.draw(dt); this.perf.frame(this.app.ticker.elapsedMS, performance.now() - t) }
   private draw(dt: number) {
-    this.t += dt; this.onFrame(dt); this.flying(dt); this.hintG.alpha = this.lowMotion ? 0.9 : 0.65 + Math.sin(this.t / 260) * 0.35; for (let k = this.flashes.length - 1; k >= 0; k--) { const f = this.flashes[k]!; f.t += dt / 380; f.g.alpha = 1 - f.t; if (f.t >= 1) { f.g.destroy(); this.flashes.splice(k, 1) } } if (this.sim.topo !== this.topo || this.sim.order !== this.stage) this.rebuild(); this.carriers(dt); this.stroll(dt); this.gondolas(dt); this.alive(dt); const s = this.sim, c = this.cam
+    this.t += dt; this.onFrame(dt); this.flying(dt); this.stream(); this.hintG.alpha = this.lowMotion ? 0.9 : 0.65 + Math.sin(this.t / 260) * 0.35; for (let k = this.flashes.length - 1; k >= 0; k--) { const f = this.flashes[k]!; f.t += dt / 380; f.g.alpha = 1 - f.t; if (f.t >= 1) { f.g.destroy(); this.flashes.splice(k, 1) } } if (this.sim.topo !== this.topo || this.sim.order !== this.stage) this.rebuild(); this.carriers(dt); this.stroll(dt); this.gondolas(dt); this.alive(dt); const s = this.sim, c = this.cam
     if ((this.bubAt += dt) > 400) { this.bubAt = 0; this.bubbles() } if (this.sel && (this.linkAt += dt) > 700) { this.linkAt = 0; this.drawOver() }
     if (s.order > 1) { const a = this.spr[`spin_${Math.floor(this.t / 90) % 8}`]!; this.spin.texture = a.t; this.spin.anchor.set(a.ax, a.ay) }
     for (const v of this.bv.values()) if (v.pop < 1) { v.pop = Math.min(1, v.pop + dt / 420); const p = v.pop, e = 1 + Math.sin(p * Math.PI * 2.4) * 0.14 * (1 - p); v.c.scale.set(2 - e, e) }
@@ -325,8 +379,8 @@ export class Scene {
     for (let k = this.hops.length - 1; k >= 0; k--) { const h = this.hops[k]!; h.t += dt / 620; if (h.t < 0) continue; h.s.visible = true; if (h.t >= 1) { h.s.destroy(); this.hops.splice(k, 1); continue } h.s.position.set(h.a[0] + (h.b[0] - h.a[0]) * h.t, h.a[1] + (h.b[1] - h.a[1]) * h.t - Math.sin(h.t * Math.PI) * 20); h.s.alpha = Math.min(1, (1 - h.t) * 5) }
     if (!this.lowMotion) {
       for (const q of this.clouds.children) { q.x += dt * 0.012; if (q.x > 3500) q.x = -2200 }
-      if (c.z > 0.42) for (const b of s.blds.values()) {
-        const v = this.bv.get(b.id), home = b.kind === 'house', ch = home || s.recipe(b.id) ? v?.smoke : CHIM[b.kind], big = b.kind === 'smelt'; if (!v || !ch?.length || (!home && !b.work.some((w) => w.on))) continue; v.puff += dt / (big ? 380 : 1500); if (v.puff <= 1 || this.puffs.length >= 260) continue
+      if (c.z > 0.42) for (const [id, v] of this.bv) {
+        const b = s.blds.get(id); if (!b) continue; const home = b.kind === 'house', ch = home || s.recipe(b.id) ? v?.smoke : CHIM[b.kind], big = b.kind === 'smelt'; if (!ch?.length || (!home && !b.work.some((w) => w.on))) continue; v.puff += dt / (big ? 380 : 1500); if (v.puff <= 1 || this.puffs.length >= 260) continue
         v.puff = Math.random() * 0.3; const o = ch[Math.floor(Math.random() * ch.length)]!, [x, y] = this.px(b.x + b.n / 2 + o[0], b.y + b.n / 2 + o[1], (ch === v.smoke ? 0 : 0.1 + b.floors.length * FH) + o[2]), p = new Sprite(this.soft); p.anchor.set(0.5); p.position.set(x, y); p.scale.set(0.1); this.fx.addChild(p); this.puffs.push({ s: p, life: 0, vx: 7 + Math.random() * 7, vy: big ? -24 : -15, k: big ? 2 : 3, r: big ? 2600 : 3000 })
       }
       if (s.order > 4 && Math.random() < dt / 2600) { const [x, y] = this.px(16 + Math.random() * 8, 17 + Math.random() * 4, 3.4); this.confetti(x, y, 26) }

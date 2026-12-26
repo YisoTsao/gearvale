@@ -1,6 +1,6 @@
 import { Scene, type Ghost, type Shade } from '../render/scene'
 import { DEFS, FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES, type Kind } from '../sim/data'
-import { FIX, idx, inside } from '../sim/map'
+import { idx } from '../sim/map'
 import { OPEN_MT, ORDERS, okey } from '../sim/orders'
 import { Sim, spin, type Bld, type FloorKind, type Save, type Spot } from '../sim/sim'
 import { detect, msg, setLang, type Lang, type Msg } from '../i18n'
@@ -117,7 +117,7 @@ export class Game {
         const B = tool.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), L = spin(B, this.rot), X = Math.min(...L.map((b) => b.x)), Y = Math.min(...L.map((b) => b.y)), W = Math.max(...L.map((b) => b.x + b.n)) - X, H = Math.max(...L.map((b) => b.y + b.n)) - Y, dx = h[0] - ((W - 1) >> 1) - X, dy = h[1] - ((H - 1) >> 1) - Y
         const to: Spot[] = L.map((b) => ({ id: b.id, x: b.x + dx, y: b.y + dy, rot: this.sim.turns(B[0]!.kind) ? b.rot : 0 })), set: Shade[] = to.map((q, i) => ({ ...B[i]!, ...q })), why = s.canMove(to), join = why || B[0]!.kind !== 'house' ? null : s.preview(set); ok = !why; bad = !!why
         m = why ?? (join && join.lots.length > B.length ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : msg('t.moveOk')); g = { k: 'set', set, ok, join }; if (ok) this.plan = () => s.relocate(to)
-      } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !FIX[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? (a && a[0] < -5 !== h[0] < -5 ? msg('e.roadCross') : msg('e.roadNo')) : a ? (n ? msg('t.roadN', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => s.addRoad(p) }
+      } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = this.sim.geo.inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !this.sim.geo.fix[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (this.sim.geo.inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? (a && a[0] < -5 !== h[0] < -5 ? msg('e.roadCross') : msg('e.roadNo')) : a ? (n ? msg('t.roadN', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => s.addRoad(p) }
       else { const a = this.drag ?? this.anchor ?? h, [L, R] = this.inRect(a, h); g = { k: 'rect', x0: a[0], y0: a[1], x1: h[0], y1: h[1] }; ok = L.length + R.length > 0; m = ok ? msg(R.length ? (L.length ? 't.delBR' : 't.delB') : 't.delR', { b: R.length, r: L.length }) : msg('e.delNone'); if (ok) this.plan = () => { let e: Msg | null = null; for (const id of R) e = s.remove(id) ?? e; s.delRoad(L); return e } }
     } else if (tool) { const e = tool.k === 'bld' ? s.short(tool.kind) : null; bad = !!e; m = e ?? (tool.k === 'road' ? msg('t.roadHow') : tool.k === 'del' ? msg('t.delHow') : tool.k === 'move' ? msg('t.moveHow') : msg(`n.${tool.kind}`)) }
     this.scene.ghost(g); const p = m ? { m, ok, bad } : null; if (JSON.stringify(p) !== JSON.stringify(ui.getState().pending)) ui.setState({ pending: p })
@@ -130,8 +130,8 @@ export class Game {
     for (const i of this.edge(x, y, n)) { if (s.walk(i)) road = true; const b = s.blds.get(s.occ[i]!); if (!b || b.kind === 'house') continue; const o = DEFS[k].out; if ((o && b.kind !== 'hall' && s.cap(b, o)) || b.kind === 'station' || DEFS[k].in.some(([it]) => s.makes(b, it))) near.add(`b.${b.kind}`) }
     return near.size ? msg('t.near', { b: `@${[...near].join('+')}` }) : road ? msg('t.byRoad') : msg('t.build', { b: `@b.${k}` })
   }
-  private edge(x: number, y: number, n: number) { const L: number[] = []; for (let k = 0; k < n; k++) for (const [a, b] of [[x + k, y - 1], [x + n, y + k], [x + k, y + n], [x - 1, y + k]] as const) if (inside(a, b)) L.push(idx(a, b)); return L }
-  private inRect(a: P2, b: P2): [number[], number[]] { const L: number[] = [], R = new Set<number>(), s = this.sim; for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) { if (!inside(x, y)) continue; const i = idx(x, y); if (s.road[i]) L.push(i); if (s.occ[i]! > 1) R.add(s.occ[i]!) } return [L, [...R]] }
+  private edge(x: number, y: number, n: number) { const L: number[] = []; for (let k = 0; k < n; k++) for (const [a, b] of [[x + k, y - 1], [x + n, y + k], [x + k, y + n], [x - 1, y + k]] as const) if (this.sim.geo.inside(a, b)) L.push(idx(a, b)); return L }
+  private inRect(a: P2, b: P2): [number[], number[]] { const L: number[] = [], R = new Set<number>(), s = this.sim; for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) { if (!this.sim.geo.inside(x, y)) continue; const i = idx(x, y); if (s.road[i]) L.push(i); if (s.occ[i]! > 1) R.add(s.occ[i]!) } return [L, [...R]] }
   commit() {
     const p = this.plan, t = ui.getState().tool, h = this.hover
     if (!p) { if (t?.k === 'bld' && h) { const n = DEFS[t.kind].size, x = h[0] - ((n - 1) >> 1), y = h[1] - ((n - 1) >> 1), e = this.sim.canPlace(t.kind, x, y); if (e) { this.fail(e); this.scene.flash(x, y, n, 0xc6492f) } } else { const q = ui.getState().pending; if (q?.bad) this.fail(q.m); else if (t?.k === 'del' && h) this.scene.flash(h[0], h[1], 1, 0xfff9ea) } return }
@@ -146,7 +146,7 @@ export class Game {
   cancel() { if (this.drag || this.anchor) { this.drag = this.anchor = null; this.refresh() } else if (ui.getState().tool) this.setTool(null); else this.select(0) }
 
   // ---------- 輸入 ----------
-  private aim(px: number, py: number): P2 { const t = this.scene.tileAt(px, py), k = ui.getState().tool; if (this.drops(k)) return t; const b = this.sim.blds.get(this.scene.pick(px, py)); return b && !this.sim.occ[inside(...t) ? idx(...t) : 0] ? [Math.min(b.x + b.n - 1, Math.max(b.x, t[0])), Math.min(b.y + b.n - 1, Math.max(b.y, t[1]))] : t }
+  private aim(px: number, py: number): P2 { const t = this.scene.tileAt(px, py), k = ui.getState().tool; if (this.drops(k)) return t; const b = this.sim.blds.get(this.scene.pick(px, py)); return b && !this.sim.occ[this.sim.geo.inside(...t) ? idx(...t) : 0] ? [Math.min(b.x + b.n - 1, Math.max(b.x, t[0])), Math.min(b.y + b.n - 1, Math.max(b.y, t[1]))] : t }
   private move(px: number, py: number) { const t = this.aim(px, py); if (this.hover && t[0] === this.hover[0] && t[1] === this.hover[1]) return; this.hover = t; if (ui.getState().tool) this.refresh() }
   private gap() { const [a, b] = [...this.ptr.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
   private input(c: HTMLCanvasElement) {

@@ -2,7 +2,7 @@
 export const ITEMS = ['ore', 'ingot', 'tube', 'gear', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin'] as const
 export type Item = (typeof ITEMS)[number]
 export type Craft = 'mine' | 'rubber' | 'smelt' | 'tube' | 'gear' | 'tire' | 'bike' | 'copper' | 'wire' | 'cabin'
-export type Kind = Craft | 'house' | 'hall' | 'station'
+export type Kind = Craft | 'house' | 'hall' | 'station' | 'depot'
 export interface Def { size: number; in: [Item, number][]; out: Item | null; rate: number; soil?: 1 | 2 | 3 }
 export const DEFS: Record<Kind, Def> = {
   mine: { size: 3, in: [], out: 'ore', rate: 20, soil: 1 },
@@ -16,6 +16,7 @@ export const DEFS: Record<Kind, Def> = {
   wire: { size: 2, in: [['copper', 2]], out: 'wire', rate: 12 },
   cabin: { size: 3, in: [['wire', 2], ['tube', 2], ['gear', 1]], out: 'cabin', rate: 4 },
   station: { size: 3, in: [], out: null, rate: 0 },
+  depot: { size: 3, in: [], out: null, rate: 0 },
   house: { size: 2, in: [], out: null, rate: 0 },
   hall: { size: 4, in: [], out: null, rate: 0 },
 }
@@ -27,6 +28,10 @@ export const LOAD = 4
 /** 纜車站造價（鋼管）、每側最多幾座、每站每種貨最多堆幾個、每節車廂載幾個、車速（格／秒）、每條線送的車廂與上限 */
 export const STATION_TUBES = 10
 export const MAXS = 3
+/** 貨運站造價（鋼管）、每站幾輛貨車、一車載幾個 */
+export const DEPOT_TUBES = 10
+export const VANS = 2
+export const VAN_LOAD = 12
 export const DOCK = 24
 export const CAB = 4
 export const CABLE = 3
