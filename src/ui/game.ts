@@ -1,7 +1,7 @@
 import { Scene, type Ghost, type Shade } from '../render/scene'
-import { DEFS, FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES, type Kind } from '../sim/data'
-import { idx } from '../sim/map'
-import { OPEN_MT, ORDERS, okey } from '../sim/orders'
+import { DEFS, DEPOT_TUBES, FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES, type Kind } from '../sim/data'
+import { CH, WX, WY, ckAt, ckx, cky, idx } from '../sim/map'
+import { OPEN_MT, OPEN_WILD, ORDERS, okey } from '../sim/orders'
 import { Sim, spin, type Bld, type FloorKind, type Save, type Spot } from '../sim/sim'
 import { detect, msg, setLang, type Lang, type Msg } from '../i18n'
 import { sound } from './audio'
@@ -11,7 +11,9 @@ import { reward, say, toast, ui, type Tool } from './store'
 export const TOOLS: { tool: NonNullable<Tool>; key: string }[] = [{ tool: { k: 'road' }, key: '1' }, ...(['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'house'] as const).map((kind, i) => ({ tool: { k: 'bld' as const, kind }, key: String(i + 2) }))]
 /** 礦山開放後多出來的工具 */
 export const MT_TOOLS: typeof TOOLS = ([['station', '0'], ['copper', 'C'], ['wire', 'V'], ['cabin', 'B']] as const).map(([kind, key]) => ({ tool: { k: 'bld' as const, kind }, key }))
-export const toolsNow = () => (game.sim.order >= OPEN_MT ? [...TOOLS, ...MT_TOOLS] : TOOLS)
+/** 過橋之後多出來的工具 */
+export const WILD_TOOLS: typeof TOOLS = [{ tool: { k: 'bld', kind: 'depot' }, key: 'T' }]
+export const toolsNow = () => { const o = game.sim.order; return [...TOOLS, ...(o >= OPEN_MT ? MT_TOOLS : []), ...(o >= OPEN_WILD ? WILD_TOOLS : [])] }
 type P2 = [number, number]
 export class Game {
   scene = new Scene(); sim = Sim.fresh(); private acc = 0; private uiAt = 0
@@ -32,6 +34,11 @@ export class Game {
   home() { const s = this.scene; s.center(s.h > s.w ? 18 : 16, 17, s.w < 900 ? (s.h > s.w ? 0.62 : 0.55) : Math.min(1, s.w / 1500)) }
   look(x: number, y: number) { this.scene.center(x, y, Math.max(this.scene.minZ, 0.5)) }
   hill() { this.scene.center(-20, 18, Math.max(this.scene.cam.z, 0.55)) }
+  /** 過橋看新大陸 */
+  wild() { this.scene.center(WX + 14, 20, Math.min(0.7, Math.max(this.scene.cam.z, 0.5))) }
+  /** 選一塊還沒開墾的地 */
+  pickLand(k: number) { this.select(0); ui.setState({ land: k + 1 }); this.scene.lot(k) }
+  openLand() { const k = ui.getState().land - 1; if (k < 0) return; if (this.act(this.sim.openLand(k), msg('t.opened'))) { sound.play('order'); this.select(0); this.scene.flash(WX + ckx(k) * CH, WY + cky(k) * CH, CH, 0xfff2c8); void this.save() } }
   private tick(dt: number) {
     const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.sim.step() } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush()
     if ((this.uiAt += dt) > 200) { this.uiAt = 0; this.bump() }
@@ -74,7 +81,7 @@ export class Game {
 
   // ---------- 工具 ----------
   setTool(t: Tool) { this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
-  select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, adding: false, fuse: -1 }); this.scene.ghost(null); this.scene.select(b ? id : 0) }
+  select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, adding: false, fuse: -1, land: 0 }); this.scene.ghost(null); this.scene.lot(-1); this.scene.select(b ? id : 0) }
   fail(e: Msg) { toast(e, true); sound.play('err') }
   private act(e: Msg | null, ok?: Msg) { if (e) this.fail(e); else if (ok) toast(ok); this.bump(); this.refresh(); return !e }
   undo() { this.act(this.sim.undo(), msg('t.undone')) }
@@ -126,8 +133,9 @@ export class Game {
   /** 放下之前先說會接到誰 */
   private tip(k: Kind, x: number, y: number): Msg {
     const s = this.sim, n = DEFS[k].size, near = new Set<string>(); let road = false; if (k === 'house') { for (const i of this.edge(x, y, n)) if (s.walk(i)) road = true; return msg(road ? 't.house' : 't.houseRoad', { n: HOUSE_INGOTS }) }
+    if (k === 'depot') return msg('t.depot', { n: DEPOT_TUBES })
     if (k === 'station') { const m = x < -5 ? 1 : 0, lone = s.stations(1 - m).some((b) => !s.lineOf(b.id)); return msg(lone ? 't.stOk' : m ? 't.stTown' : 't.stMt', { n: STATION_TUBES }) }
-    for (const i of this.edge(x, y, n)) { if (s.walk(i)) road = true; const b = s.blds.get(s.occ[i]!); if (!b || b.kind === 'house') continue; const o = DEFS[k].out; if ((o && b.kind !== 'hall' && s.cap(b, o)) || b.kind === 'station' || DEFS[k].in.some(([it]) => s.makes(b, it))) near.add(`b.${b.kind}`) }
+    for (const i of this.edge(x, y, n)) { if (s.walk(i)) road = true; const b = s.blds.get(s.occ[i]!); if (!b || b.kind === 'house') continue; const o = DEFS[k].out; if ((o && b.kind !== 'hall' && s.cap(b, o)) || b.kind === 'station' || b.kind === 'depot' || DEFS[k].in.some(([it]) => s.makes(b, it))) near.add(`b.${b.kind}`) }
     return near.size ? msg('t.near', { b: `@${[...near].join('+')}` }) : road ? msg('t.byRoad') : msg('t.build', { b: `@b.${k}` })
   }
   private edge(x: number, y: number, n: number) { const L: number[] = []; for (let k = 0; k < n; k++) for (const [a, b] of [[x + k, y - 1], [x + n, y + k], [x + k, y + n], [x - 1, y + k]] as const) if (this.sim.geo.inside(a, b)) L.push(idx(a, b)); return L }
@@ -164,7 +172,7 @@ export class Game {
     })
     const up = (e: PointerEvent) => {
       const p = this.ptr.get(e.pointerId); if (!p) return; const multi = this.ptr.size > 1; this.ptr.delete(e.pointerId); if (multi || e.type === 'pointercancel') { this.drag = null; this.refresh(); return } const touch = e.pointerType !== 'mouse', { tool } = ui.getState()
-      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); this.select(id); sound.play('tick'); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } return }
+      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.order >= OPEN_WILD && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
       if (!tool || this.drops(tool)) return; const a = this.drag, far = a && this.hover && (a[0] !== this.hover[0] || a[1] !== this.hover[1])
       // 拖曳：放開就完成。點一下：先記起點，再點終點
       if (tool.k === 'road') { if (a && !far) { this.anchor = a; this.drag = null; this.refresh() } else { this.commit(); this.drag = this.anchor = null } }
@@ -178,10 +186,10 @@ export class Game {
       if (s.intro || s.finale || s.menu || s.gate) { if (k === 'escape') ui.setState({ menu: false, finale: false }); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
       if (k === 'escape') { if (s.adding) ui.setState({ adding: false }); else this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
-      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') this.hill(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
+      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') this.hill(); else if (k === 'n' && this.sim.order >= OPEN_WILD) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })
   }
 }
 export const game = new Game()
-export { FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES }
+export { DEPOT_TUBES, FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES }

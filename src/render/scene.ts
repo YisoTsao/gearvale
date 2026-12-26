@@ -2,7 +2,7 @@ import 'pixi.js/unsafe-eval'
 import { Application, Container, Graphics, type ImageSource, Sprite, Text, Texture } from 'pixi.js'
 import { t as tr } from '../i18n'
 import { DEFS, DX, DY, type Craft, type Item, type Kind } from '../sim/data'
-import { BRIDGE, CH, FOUNT, MT, PLAZA, TREES, WX, WY, ck, ckAt, cxOf, idx, inMt, xOf, yOf, type Tree } from '../sim/map'
+import { BRIDGE, CH, FOUNT, MT, PLAZA, TREES, WX, WY, ck, ckAt, ckx, cky, cxOf, idx, inMt, xOf, yOf, type Tree } from '../sim/map'
 import { OPEN_MT, OPEN_WILD, POWERED } from '../sim/orders'
 import { Land, farChunk, veil } from './land'
 import { dock, type Bld, type Carrier, type Ev, type FloorKind, type Sim } from '../sim/sim'
@@ -61,7 +61,7 @@ export class Scene {
     const g = new Sprite(new Texture({ source: L.g })); g.setSize(GW, GH); this.ground.addChild(g); this.ground.position.set(GX, GY); const k = GW / A.gw
     for (let y = 0; y < A.gh; y += A.gc) for (let x = 0; x < A.gw; x += A.gc) this.tiles.push({ x: Math.max(0, x - 1) * k, y: Math.max(0, y - 1) * k, w: A.gc * k, h: A.gc * k, s: null, src: null, on: false })
     this.tuft = await load('tufts.webp'); this.soft = softTex('255,255,255'); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
-    this.world.addChild(this.ground, this.live, this.roadG, this.wroadL, this.farL, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.veilL, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
+    this.world.addChild(this.ground, this.live, this.roadG, this.wroadL, this.farL, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.veilL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
     this.raise(); for (const t of TREES) { const q = this.plant(t); if (q) this.trees.push(q) }
     const F = FOUNT.x + 1, G = FOUNT.y + 1; this.objs.addChild(this.mk('fount', F, G)); this.spin = this.mk('spin_0', F, G); this.spin.zIndex += 0.1; this.objs.addChild(this.spin)
     for (const [x, y, s] of [[16.6, 21.55, 1], [23.4, 21.55, 1], [16.6, 16.45, 1], [23.4, 16.45, 1]] as const) { const b = this.mk('bench', x, y); b.scale.x *= s; this.objs.addChild(b) }
@@ -71,7 +71,7 @@ export class Scene {
     this.hintL.addChild(this.hintG); this.lively()
     this.app.ticker.add((tk) => this.frame(Math.min(100, tk.deltaMS))); this.app.renderer.on('resize', () => { this.pan(0, 0) })
   }
-  reset(sim: Sim) { this.sim = sim; this.calm = true; this.strip(); this.raise(); this.moved = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
+  reset(sim: Sim) { this.sim = sim; this.calm = true; this.cellAt = this.roadAt = ''; this.strip(); this.raise(); this.moved = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
   /** 一棵樹或一塊石頭 */
   private plant(t: Tree): { s: Sprite; i: number } | null { const n = t.k === 'o' ? `rock_${t.v % 3}` : t.k === 'f' ? `sap_${t.v % 3}` : t.k === 'c' ? `crock_${t.v % 3}` : t.k === 'p' ? `${['t_pine', 't_pine', 't_leaf2'][t.v % 3]}_${t.v % 3}` : `${['t_leaf1', 't_leaf3', 't_pink', 't_leaf2', 't_leaf1', 't_pine'][t.v % 6]}_${t.v % 3}`; if (!this.spr[n]) return null; const s = this.mk(n, t.x + 0.5 + t.dx, t.y + 0.5 + t.dy); this.objs.addChild(s); return { s, i: idx(t.x, t.y) } }
   /** 換一座城市或讀檔後，重新準備地面和區塊範圍 */
@@ -117,7 +117,7 @@ export class Scene {
   private rebuild() {
     const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.dirty = false; this.scan(); this.roads(); const by = s.byChunk(), here: Bld[] = []; for (const k of this.near) { const L = by.get(k); if (L) here.push(...L) } const Y = yards(s, here); for (const L of [this.trees, ...this.woods.values()]) for (const t of L) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => this.geo.inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = (L !== this.trees || this.geo.home) && !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
     for (const [id, v] of this.bv) { const b = s.blds.get(id); if (b && this.near.has(ckAt(b.x, b.y))) continue; if (!b) this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
-    const was = new Set(this.bv.keys()), first = !this.bv.size || this.calm; let left = first ? 900 : 160
+    const was = new Set(this.bv.keys()), first = !this.bv.size || this.calm; let left = first ? 900 : 60
     for (const b of here) {
       const g = s.group(b.id), sig = `${b.x},${b.y},${b.rot},${b.v},${b.floors.join()},${s.roads}`, h = this.bv.get(b.id); if (h && h.sig === sig && h.g === g) continue; const novel = !h && !this.known.has(b.id); if (!h && !novel && left-- <= 0) { this.dirty = true; continue }
       const m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}`; let v = h; if (v?.key === key) { v.sig = sig; v.g = g; continue }
@@ -137,7 +137,7 @@ export class Scene {
     const put = (n: string, x: number, y: number) => { const q = this.mk(n, x, y); this.objs.addChild(q); this.deco.push(q) }
     for (const q of Y.values()) { const n = `yd_${q.k}${q.v}`, x = q.x + 0.5, y = q.y + 0.5; put(n, x, y); for (const d of q.fence) { put(`fn_${q.k}${d}`, x, y); this.deco[this.deco.length - 1]!.zIndex += d === 0 || d === 3 ? 0.3 : -0.3 } }
     const lamp = (x: number, y: number) => { put('lamp', x, y); const [a, b] = this.px(x, y, 1.15), g = new Sprite(this.warm); g.anchor.set(0.5); g.position.set(a, b); g.scale.set(lit ? 1.6 : 1.5); if (lit) g.tint = 0xfff2cf; const h = new Sprite(this.warm); h.anchor.set(0.5); h.position.set(a, b + 45); h.scale.set(lit ? 3.7 : 3.4, lit ? 1.95 : 1.8); h.alpha = 0.6; this.lampGlow.addChild(g, h) }
-    const mine = [...s.paved].filter((i) => this.near.has(ckAt(xOf(i), yOf(i))));
+    const mine = this.lanes();
     const lit = s.order >= POWERED; if (s.order > 0) { for (const [x, y] of [[15.2, 16.2], [24.8, 16.2], [15.2, 21.8], [24.8, 21.8]] as const) lamp(x, y); for (const i of mine) { const x = xOf(i), y = yOf(i); if ((x * 2 + y * 3) % 5) continue; for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) { const j = idx(x + dx, y + dy); if (this.geo.inside(x + dx, y + dy) && !s.walk(j)) { lamp(x + 0.5 + dx * 0.43, y + 0.5 + dy * 0.43); break } } } }
     // 路邊的花台、木箱、信箱、盆栽和水井；同一格的位置固定，不會每次重畫就換
     for (const i of mine) { const x = xOf(i), y = yOf(i), h = (((x * 7 + y * 11 + 500) % 9) + 9) % 9; if (h > 3 || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return this.geo.inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !this.geo.fix[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(`prop_${h}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }
@@ -159,14 +159,19 @@ export class Scene {
     else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
   /** 街道依區塊分開畫，只重畫有變的那一塊 */
+  private pool() {
+    const s = this.sim, homeK = -1, tag = `${s.roads},${s.order > 2}`, stale = this.cellAt !== tag; if (stale) { this.cellAt = tag; this.cells = new Map() } const H = this.cells, of = (k: number) => { let q = H.get(k); if (!q) H.set(k, (q = { h: s.order > 2 ? 1 : 0, L: [] })); return q }
+    if (stale) for (const i of s.paved) { const x = xOf(i), y = yOf(i), k = ckAt(x, y), mine = this.geo.home && cxOf(x) < 0 ? homeK : k; of(mine).L.push(i); for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const q = of(this.geo.home && cxOf(x + a) < 0 ? homeK : ckAt(x + a, y + b)); q.h = (q.h * 31 + i * 7 + a * 3 + b) | 0 } }
+    return H
+  }
   private roads() {
-    const s = this.sim, H = new Map<number, { h: number; L: number[] }>(), of = (k: number) => { let q = H.get(k); if (!q) H.set(k, (q = { h: s.order > 2 ? 1 : 0, L: [] })); return q }, homeK = -1
-    for (const i of s.paved) { const x = xOf(i), y = yOf(i), k = ckAt(x, y), mine = this.geo.home && cxOf(x) < 0 ? homeK : k; of(mine).L.push(i); for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) { const q = of(this.geo.home && cxOf(x + a) < 0 ? homeK : ckAt(x + a, y + b)); q.h = (q.h * 31 + i * 7 + a * 3 + b) | 0 } }
-    const base = `${H.get(homeK)?.h ?? 0},${s.order},${this.geo.home}`; if (this.roadAt !== base || !this.geo.home) { this.roadAt = base; const L = H.get(homeK)?.L ?? []; if (this.geo.home && this.open) for (let x = 62; x <= BRIDGE.x1; x++) L.push(idx(x, BRIDGE.y)); this.pave(this.roadG.clear(), L, true) }
+    const s = this.sim, H = this.pool(), homeK = -1, base = `${H.get(homeK)?.h ?? 0},${s.order},${this.geo.home}`; if (this.roadAt !== base || !this.geo.home) { this.roadAt = base; const L = H.get(homeK)?.L ?? []; if (this.geo.home && this.open) for (let x = 62; x <= BRIDGE.x1; x++) L.push(idx(x, BRIDGE.y)); this.pave(this.roadG.clear(), L, true) }
     for (const [k, q] of this.wroad) if (!this.near.has(k) || !H.has(k)) { q.g.destroy(); this.wroad.delete(k) }
     for (const k of this.near) { const q = H.get(k); if (!q || k < 0) continue; const o = this.wroad.get(k); if (o?.h === q.h) continue; const g = o?.g ?? new Graphics(); if (!o) this.wroadL.addChild(g); this.pave(g.clear(), q.L, false); this.wroad.set(k, { g, h: q.h }) }
   }
-  private roadAt = ''
+  private roadAt = ''; private cellAt = ''; private cells = new Map<number, { h: number; L: number[] }>()
+  /** 載入範圍裡鋪了街道的格子 */
+  private lanes() { const L = (this.cells.get(-1)?.L ?? []).filter((i) => this.near.has(ckAt(xOf(i), yOf(i)))); for (const k of this.near) { const q = k === -1 ? undefined : this.cells.get(k); if (q) L.push(...q.L) } return L }
   private pave(g: Graphics, cells: number[], plaza: boolean) {
     const s = this.sim, nice = s.order > 2, W = (x: number, y: number) => this.geo.inside(x, y) && s.walk(idx(x, y)), rnd = (x: number, y: number, k: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v) }
     const q = (x0: number, y0: number, x1: number, y1: number, c: number, a = 1) => g.poly([...this.px(x0, y0), ...this.px(x1, y0), ...this.px(x1, y1), ...this.px(x0, y1)]).fill({ color: c, alpha: a })
@@ -209,7 +214,7 @@ export class Scene {
     let m = this.rough < 3 ? 12 : 1; if (!this.far) for (const q of this.seen) if (m && this.near.has(q.k) && !this.woods.has(q.k) && this.geo.has(q.cx, q.cy)) { m--; this.woods.set(q.k, this.geo.trees(q.cx, q.cy).map((t) => this.plant(t)).filter((t) => !!t)); this.dirty = true }
     if (this.dirty) this.topo = -1; const key = `${[...this.sim.open].join()},${this.sim.order}`; if (key !== this.veilAt) { this.veilAt = key; this.veilL.removeChildren().forEach((q) => q.destroy({ children: true })); for (const q of this.spans) if (this.geo.has(q.cx, q.cy) && !this.sim.open.has(q.k)) this.veilL.addChild(veil(q.cx, q.cy, [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => this.sim.open.has(ck(q.cx + a!, q.cy + b!))), (x, y) => this.px(x, y))) }
     // 遠景：看得到的區塊，內容變了才重畫
-    this.farL.visible = this.far; if (!this.far) return; const by = this.sim.byChunk(); let f = 6; const at = `${this.sim.topo}`; for (const q of this.seen) { if (!f) break; const o = this.farV.get(q.k); if (o && this.farAt === at) continue; const L = by.get(q.k) ?? [], h = `${this.sim.roads},${L.map((b) => `${b.id}.${b.floors.length}.${b.x}.${b.y}.${this.sim.group(b.id)?.v ?? b.v}.${this.sim.recipe(b.id) ? 1 : 0}`).join()}`; if (o?.h === h) continue; f--; o?.g.destroy(); const g = L.length || this.geo.has(q.cx, q.cy) || this.geo.home ? farChunk(this.sim, q.k, L, [...this.sim.paved], (x, y, z) => this.px(x, y, z)) : new Graphics(); g.zIndex = q.cx - q.cy; this.farL.addChild(g); this.farV.set(q.k, { g, h }) } if (f) this.farAt = at; this.farL.sortChildren()
+    this.farL.visible = this.far; if (!this.far) return; const by = this.sim.byChunk(); let f = 6; const at = `${this.sim.topo}`; for (const q of this.seen) { if (!f) break; const o = this.farV.get(q.k); if (o && this.farAt === at) continue; const L = by.get(q.k) ?? [], h = `${this.sim.roads},${L.map((b) => `${b.id}.${b.floors.length}.${b.x}.${b.y}.${this.sim.group(b.id)?.v ?? b.v}.${this.sim.recipe(b.id) ? 1 : 0}`).join()}`; if (o?.h === h) continue; f--; o?.g.destroy(); const g = L.length || this.geo.has(q.cx, q.cy) || this.geo.home ? farChunk(this.sim, q.k, L, this.pool().get(this.geo.home && q.cx < 0 ? -1 : q.k)?.L ?? [], (x, y, z) => this.px(x, y, z)) : new Graphics(); g.zIndex = q.cx - q.cy; this.farL.addChild(g); this.farV.set(q.k, { g, h }) } if (f) this.farAt = at; this.farL.sortChildren()
   }
   private view() {
     this.scan(); if (!this.geo.home) return
@@ -326,6 +331,9 @@ export class Scene {
 
   // ---------- 選取與預覽 ----------
   select(id: number) { this.sel = id; this.drawOver() }
+  /** 框出選到的那塊未開墾地 */
+  lot(k: number) { this.lotG.clear(); if (k < 0) return; const X = WX + ckx(k) * CH, Y = WY + cky(k) * CH; this.poly(this.lotG, X, Y, X + CH, Y + CH).fill({ color: 0xfff2c8, alpha: 0.28 }).stroke({ width: 6, color: 0xffffff }) }
+  private lotG = new Graphics()
   private poly(g: Graphics, x0: number, y0: number, x1: number, y1: number) { return g.poly([...this.px(x0, y0), ...this.px(x1, y0), ...this.px(x1, y1), ...this.px(x0, y1)]) }
   /** 沿著整群的外圍描邊 */
   private rim(g: Graphics, L: Lot[], out: number, color: number) {

@@ -316,12 +316,12 @@ export class Sim {
     if (this.lines.length) { if (this.tick % 10 === 0) this.wants(); this.cable() }
     if (this.vans.length && this.tick % 10 === 0) this.freight()
     if (this.tick % 6 === 0) this.walls(); if (big && this.tick % 8 === 0) this.board()
-    for (const i of this.crowded) this.crowd[i] = 0; this.crowded = []; this.quest = 30; const L = [this.carriers, this.vans]; for (const M of L) for (const c of M) if (c.b >= 0 && c.st !== 'idle' && c.st !== 'ride' && !c.eta && this.crowd[c.b]!++ === 0) this.crowded.push(c.b)
+    for (const i of this.crowded) this.crowd[i] = 0; this.crowded = []; this.quest = 30; this.tries = 200; const L = [this.carriers, this.vans]; for (const M of L) for (const c of M) if (c.b >= 0 && c.st !== 'idle' && c.st !== 'ride' && !c.eta && this.crowd[c.b]!++ === 0) this.crowded.push(c.b)
     for (const M of L) for (const c of M) if (!big || c.b < 0 || this.hot[ckAt(xOf(c.b), yOf(c.b))]) { if (c.eta) this.wake(c); this.move(c) } else if (this.tick >= c.eta) this.glide(c)
   }
   // ---------- 視野外的簡化模擬 ----------
   /** 哪些區塊要完整模擬。畫面會告訴這裡鏡頭看著哪裡；沒說的時候全部完整 */
-  private hot = new Uint8Array(CN).fill(1); private quest = 0
+  private hot = new Uint8Array(CN).fill(1); private quest = 0; /** 一步最多讓幾位看不到的送貨員找工作，免得大家同時找而卡住 */ private tries = 0
   watch(ks: Iterable<number>) { this.hot.fill(0); for (const k of ks) this.hot[k] = 1 }
   watchAll() { this.hot.fill(1) }
   private list<T>(k: string, f: () => T): T { const c = this.lists.get(k); if (c && c.at === this.topo) return c.v as T; const v = f(); this.lists.set(k, { at: this.topo, v }); return v }
@@ -349,6 +349,7 @@ export class Sim {
     if (c.st === 'load') { this.pickup(c); if (!go(c.dst, 'dst')) { this.cancel(c); c.eta = this.tick + 20 } return } if (c.st === 'unload') { this.handoff(c); c.eta = this.tick + 8; return }
     // 閒著：找工作。每步最多找 30 個，其他人排到之後
     if (this.quest-- <= 0) { c.eta = this.tick + 1 + (c.id % 7); return } if (this.cross(c)) { if (!go(c.src, 'board')) c.st = 'idle'; return }
+    if (this.tries-- <= 0) { c.eta = this.tick + 1 + (c.id % 5); return }
     if (this.job(c)) { if (!go(c.src, 'src')) { this.cancel(c); c.eta = this.tick + 20 } return } c.eta = this.tick + 40 + (c.id % 13); const h = this.base(c), hb = this.blds.get(h); if (hb && !this.access(hb).includes(c.b)) go(h, 'home')
   }
   /** 回到畫面裡：依剩下的時間，把人放在路上該到的位置 */
