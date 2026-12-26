@@ -26,7 +26,7 @@ export class Game {
     addEventListener('beforeunload', (e) => { if (ui.getState().saveErr) e.preventDefault() }); ui.setState({ ready: true, intro: !old && !ui.getState().gate })
   }
   // ---------- 設定 ----------
-  private usePrefs(p: Settings) { this.prefs = p; const l = p.lang ?? detect(), u = ui.getState(), v = { lang: l, lowMotion: p.low ?? u.lowMotion, music: p.music ?? true, sfx: p.sfx ?? true }; setLang(l); sound.music = v.music; sound.sfx = v.sfx; sound.apply(); this.scene.lowMotion = v.lowMotion; ui.setState(v) }
+  private usePrefs(p: Settings) { this.prefs = p; const l = p.lang ?? detect(), u = ui.getState(), v = { lang: l, lowMotion: p.low ?? u.lowMotion, quick: p.quick ?? false, music: p.music ?? true, sfx: p.sfx ?? true }; setLang(l); sound.music = v.music; sound.sfx = v.sfx; sound.apply(); this.scene.lowMotion = v.lowMotion; this.scene.quick = v.quick; ui.setState(v) }
   setPref(p: Partial<Settings>) { this.usePrefs({ ...this.prefs, ...p }); void writeSet(this.prefs); void this.save(); if (p.lang) this.scene.relabel() }
   setLang(l: Lang) { this.setPref({ lang: l }) }
   home() { const s = this.scene; s.center(s.h > s.w ? 18 : 16, 17, s.w < 900 ? (s.h > s.w ? 0.62 : 0.55) : Math.min(1, s.w / 1500)) }

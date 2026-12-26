@@ -8,7 +8,9 @@ import type { Bld, Ev, FloorKind, Sim } from '../sim/sim'
 import type { Cluster, Lot } from '../sim/cluster'
 import { alone, merged, type Model } from './house'
 import { Perf } from './perf'
-import { A, bubbleTex, cloudTex, load, loadAll, softTex, type Spr } from './assets'
+import { Show, edges, floor, type Part } from './show'
+import { yards } from './yard'
+import { A, bubbleTex, cloudTex, load, loadAll, softTex, starTex, type Spr } from './assets'
 
 export const HX = 32, HY = 16, HZ = 39.2, FH = 0.92
 export const MAXZ = 2
@@ -27,7 +29,7 @@ const RIVER = [(y: number) => 48 + 1.7 * Math.sin((y - 20.5) / 7), (y: number) =
 export type Shade = Lot
 export type Ghost = { k: 'set'; set: Shade[]; ok: boolean; join: { c: Cluster; lots: Lot[] } | null } | { k: 'road'; path: number[]; ok: boolean } | { k: 'rect'; x0: number; y0: number; x1: number; y1: number } | null
 const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? 5 : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
-interface BV { c: Container; sh: Sprite | null; key: string; pop: number; bub: Container | null; bk: string; puff: number; glow: Sprite; bad: number; drop: number; /** 造型：變了才彈一下，只換門窗不彈 */ form: string; floors: number; smoke: Model['smoke'] }
+interface BV { c: Container; sh: Sprite | null; key: string; pop: number; bub: Container | null; bk: string; puff: number; glow: Sprite; bad: number; show: Show | null; /** 造型：變了才彈一下，只換門窗不彈 */ form: string; floors: number; /** 屬於哪一種融合造型 */ team: string; smoke: Model['smoke'] }
 interface Tile { x: number; y: number; w: number; h: number; s: Sprite | null; src: ImageSource | null; on: boolean }
 interface LV { key: string; g: Graphics; cabs: Map<number, { c: Container; it: Sprite; sh: Sprite; man: Sprite }>; roofs: Sprite[]; py: Sprite[]; pts: [number, number, number][]; pre: number[]; len: number }
 interface CV { c: Container; body: Sprite; it: Sprite; x: number; y: number; t: number }
@@ -35,7 +37,7 @@ interface Walk { s: Sprite; a: number; b: number; p: number; d: number; v: numbe
 
 export class Scene {
   app = new Application(); spr!: Record<string, Spr>; sim!: Sim
-  cam = { x: 1280, y: 0, z: 1 }; private t = 0; private moved = true; private topo = -1; private stage = -1; lowMotion = false; night = 0; dayT = 0
+  cam = { x: 1280, y: 0, z: 1 }; private t = 0; private moved = true; private topo = -1; private stage = -1; lowMotion = false; /** 快速建造：不播施工演出 */ quick = false; private calm = false; private star!: Texture; night = 0; dayT = 0
   private world = new Container(); private ground = new Container(); private roadG = new Graphics(); private gridG = new Graphics(); private shL = new Container(); private objs = new Container({ sortableChildren: true }); private fx = new Container(); private over = new Graphics(); private linkL = new Container(); private ghostL = new Container(); private bubL = new Container(); private clouds = new Container()
   private dark = new Graphics(); private glowW = new Container(); private lampGlow = new Container(); private bldGlow = new Container()
   private bv = new Map<number, BV>(); private cv = new Map<number, CV>(); private walks: Walk[] = []; private trees: { s: Sprite; i: number }[] = []; private lamps = new Container(); private deco: Sprite[] = []; private spin!: Sprite; private puffs: { s: Sprite; life: number; vx: number; vy: number; k: number; r: number }[] = []; private hops: { s: Sprite; a: [number, number]; b: [number, number]; t: number }[] = []
@@ -50,7 +52,7 @@ export class Scene {
     el.appendChild(this.app.canvas); this.app.stage.eventMode = 'none'; const L = await loadAll(prog); this.spr = L.spr
     const g = new Sprite(new Texture({ source: L.g })); g.setSize(GW, GH); this.ground.addChild(g); this.ground.position.set(GX, GY); const k = GW / A.gw
     for (let y = 0; y < A.gh; y += A.gc) for (let x = 0; x < A.gw; x += A.gc) this.tiles.push({ x: Math.max(0, x - 1) * k, y: Math.max(0, y - 1) * k, w: A.gc * k, h: A.gc * k, s: null, src: null, on: false })
-    this.soft = softTex('255,255,255'); this.warm = softTex('255,196,96'); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
+    this.soft = softTex('255,255,255'); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
     this.world.addChild(this.ground, this.live, this.roadG, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
     for (const t of TREES) { const i = idx(t.x, t.y), n = t.k === 'o' ? `rock_${t.v % 3}` : t.k === 'f' ? `sap_${t.v % 3}` : t.k === 'c' ? `crock_${t.v % 3}` : t.k === 'p' ? `${['t_pine', 't_pine', 't_leaf2'][t.v % 3]}_${t.v % 3}` : `${['t_leaf1', 't_leaf3', 't_pink', 't_leaf2', 't_leaf1', 't_pine'][t.v % 6]}_${t.v % 3}`; if (this.spr[n]) { const s = this.mk(n, t.x + 0.5 + t.dx, t.y + 0.5 + t.dy); this.objs.addChild(s); this.trees.push({ s, i }) } }
     const F = FOUNT.x + 1, G = FOUNT.y + 1; this.objs.addChild(this.mk('fount', F, G)); this.spin = this.mk('spin_0', F, G); this.spin.zIndex += 0.1; this.objs.addChild(this.spin)
@@ -61,8 +63,8 @@ export class Scene {
     this.hintL.addChild(this.hintG); this.lively()
     this.app.ticker.add((tk) => this.frame(Math.min(100, tk.deltaMS))); this.app.renderer.on('resize', () => { this.pan(0, 0) })
   }
-  reset(sim: Sim) { this.sim = sim; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
-  private kill(b: BV) { b.c.destroy({ children: true }); b.sh?.destroy(); b.bub?.destroy({ children: true }); b.glow.destroy() }
+  reset(sim: Sim) { this.sim = sim; this.calm = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
+  private kill(b: BV) { b.show?.end(); b.c.destroy({ children: true }); b.sh?.destroy(); b.bub?.destroy({ children: true }); b.glow.destroy() }
   private mk(n: string, x: number, y: number, z = 0) { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); const [u, v] = this.px(x, y, z); s.position.set(u, v); s.zIndex = x - y; return s }
   get w() { return this.app.screen.width } get h() { return this.app.screen.height }
   /** 地面座標轉畫面座標；礦山側自動墊高 */
@@ -91,19 +93,26 @@ export class Scene {
 
   // ---------- 地圖與建築 ----------
   private rebuild() {
-    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.roads(); for (const t of this.trees) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) }
+    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.roads(); const Y = yards(s); for (const t of this.trees) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
     for (const [id, v] of this.bv) if (!s.blds.has(id)) { this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
+    const was = new Set(this.bv.keys())
     for (const b of s.blds.values()) {
       const g = s.group(b.id), m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}`; let v = this.bv.get(b.id); if (v?.key === key) continue
-      const fresh = this.t > 500 && v?.form !== form, grew = !!v && fresh && v.floors < b.floors.length; if (v) this.kill(v)
+      const fresh = this.t > 500 && !this.calm && v?.form !== form, F = b.floors.length, old = v?.floors ?? 0, still = v?.form.startsWith(`${b.x},${b.y},${b.rot},`), team = `${g ? `${g.shape}${g.look}` : ''}`
+      // 新蓋的從地基開始；加高只蓋上面幾層；民宅併進整棟時只換屋頂；其他（搬移、轉向、拆分）輕輕彈一下
+      const from = !v ? 0 : still && old < F ? old : still && team && v.team !== team ? (s.recipe(b.id) ? 0 : F) : -1; if (v) this.kill(v)
       const [cx, cy] = [b.x + b.n / 2, b.y + b.n / 2], [sx, sy] = this.px(cx, cy), c = m ? this.stack(m) : this.body(b.kind, b.floors); c.position.set(sx, sy); c.zIndex = cx - cy; this.objs.addChild(c)
+      const near = Math.abs(sx - this.cam.x) < this.w / 2 / this.cam.z + 120 && Math.abs(sy - this.cam.y) < this.h / 2 / this.cam.z + 160, play = fresh && from >= 0 && near && !this.quick && !this.lowMotion && this.busy() < 40
+      const same = (x: number, y: number) => { const q = g && inside(x, y) ? s.blds.get(s.occ[idx(x, y)]!) : undefined; return !!q && s.group(q.id) === g }, show = play ? new Show(c, this.spr, edges(b, same), floor(b, same), from, F, Math.max(F, Math.ceil(topOf(b.kind, F) / FH - 1)), 0.1, FH, HZ, !!g && g.look !== 'works' && g.ids.some((q) => q !== b.id && was.has(q)), (x, y, z) => this.raw(x, y, z)) : null; if (fresh && this.lowMotion) c.alpha = 0
       let sh: Sprite | null = null; const n = `sh${b.n}_${b.floors.length}`; if (this.spr[n] && (g || b.kind !== 'mine' && b.kind !== 'rubber' && b.kind !== 'copper') && b.kind !== 'station') { sh = this.mk(n, cx, cy); this.shL.addChild(sh) }
       const glow = new Sprite(this.warm); glow.anchor.set(0.5); glow.position.set(sx, sy - 14 - b.floors.length * 14); glow.scale.set(b.n * 1.5, b.n * 1.1); this.bldGlow.addChild(glow)
-      v = { c, sh, key, pop: fresh ? 0 : 1, bub: null, bk: '', puff: Math.random(), glow, bad: 0, drop: grew && !g && b.floors.length > 1 && c.children.length > 1 ? 1 : 0, form, floors: b.floors.length, smoke: m?.smoke ?? [] }; this.bv.set(b.id, v); if (fresh) this.puffAt(sx, sy, 6)
+      v = { c, sh, key, pop: fresh && !play && !this.quick && !this.lowMotion ? 0 : 1, show, team, bub: null, bk: '', puff: Math.random(), glow, bad: 0, form, floors: b.floors.length, smoke: m?.smoke ?? [] }; this.bv.set(b.id, v); if (fresh && !this.quick) this.puffAt(sx, sy, 6)
     }
+    this.calm = false
     // 路燈、市集、旗桿
     this.lamps.destroy({ children: true }); this.lamps = new Container(); for (const q of this.deco) q.destroy(); this.deco = []; this.lampGlow.removeChildren().forEach((q) => q.destroy())
     const put = (n: string, x: number, y: number) => { const q = this.mk(n, x, y); this.objs.addChild(q); this.deco.push(q) }
+    for (const q of Y.values()) { const n = `yd_${q.k}${q.v}`, x = q.x + 0.5, y = q.y + 0.5; put(n, x, y); for (const d of q.fence) { put(`fn_${q.k}${d}`, x, y); this.deco[this.deco.length - 1]!.zIndex += d === 0 || d === 3 ? 0.3 : -0.3 } }
     const lamp = (x: number, y: number) => { put('lamp', x, y); const [a, b] = this.px(x, y, 1.15), g = new Sprite(this.warm); g.anchor.set(0.5); g.position.set(a, b); g.scale.set(lit ? 1.6 : 1.5); if (lit) g.tint = 0xfff2cf; const h = new Sprite(this.warm); h.anchor.set(0.5); h.position.set(a, b + 45); h.scale.set(lit ? 3.7 : 3.4, lit ? 1.95 : 1.8); h.alpha = 0.6; this.lampGlow.addChild(g, h) }
     const lit = s.order >= POWERED; if (s.order > 0) { for (const [x, y] of [[15.2, 16.2], [24.8, 16.2], [15.2, 21.8], [24.8, 21.8]] as const) lamp(x, y); for (let i = 0; i < AREA; i++) { if (!s.road[i]) continue; const x = xOf(i), y = yOf(i); if ((x * 2 + y * 3) % 5) continue; for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) { const j = idx(x + dx, y + dy); if (inside(x + dx, y + dy) && !s.walk(j)) { lamp(x + 0.5 + dx * 0.43, y + 0.5 + dy * 0.43); break } } } }
     // 路邊的花台、木箱、信箱、盆栽和水井；同一格的位置固定，不會每次重畫就換
@@ -117,11 +126,11 @@ export class Scene {
   /** 民宅的組成：獨棟用原本的圖，融合後依整群的排列決定 */
   private house(b: Bld): Model { const g = this.sim.group(b.id); if (!g) return alone(b); let q = this.sets.get(g); if (!q) { const lots = g.ids.map((i) => this.sim.blds.get(i)!); q = { topo: -1, lots, doors: [] }; this.sets.set(g, q) } if (q.topo !== this.sim.topo) { q.topo = this.sim.topo; q.doors = this.sim.doors(q.lots) } return merged(b, g, q.lots, q.doors) }
   private sets = new WeakMap<Cluster, { topo: number; lots: Bld[]; doors: ReturnType<Sim['doors']> }>()
-  private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.position.set(u, v); c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(0.5); r.position.set(u, v); r.tint = m.tint!; c.addChild(r) } } return c }
+  private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.position.set(u, v); (s as Part).z = q.z; c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(0.5); r.position.set(u, v); r.tint = m.tint!; (r as Part).z = q.z; c.addChild(r) } } return c }
   counts() { const c = this.cam, w = this.w / 2 / c.z + 160, h = this.h / 2 / c.z + 160; let visible = 0, sprites = 0; for (const v of this.bv.values()) { sprites += v.c.children.length; if (Math.abs(v.c.x - c.x) < w && Math.abs(v.c.y - c.y) < h) visible++ } return { visible, sprites, folk: this.walks.length + this.pets.length } }
   /** 把樓層和屋頂疊成一棟 */
   private body(k: Kind, floors: readonly FloorKind[], ghost = false): Container {
-    const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; c.addChild(s) }
+    const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; (s as Part).z = z; c.addChild(s) }
     if (k === 'hall') add('hall'); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
     else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
@@ -256,6 +265,9 @@ export class Scene {
   }
   private pops(x: number, y: number, it: Item, n: number) { for (let k = 0; k < Math.min(4, n); k++) { const s = new Sprite(this.spr[`i_${it}`]!.t); s.anchor.set(0.5); s.scale.set(0.24); this.fx.addChild(s); this.hops.push({ s, a: [x + 30 - k * 16, y + 16], b: [x + 14 - k * 10, y - 12], t: -k * 0.18 }); s.visible = false } }
   private puffAt(x: number, y: number, n: number) { if (this.lowMotion) return; for (let k = 0; k < n; k++) { const s = new Sprite(this.soft); s.anchor.set(0.5); s.tint = 0xf0dfba; s.position.set(x + (Math.random() - 0.5) * 90, y + (Math.random() - 0.5) * 44); s.scale.set(0.5); this.fx.addChild(s); this.puffs.push({ s, life: 0, vx: (Math.random() - 0.5) * 60, vy: -14, k: 0, r: 700 }) } }
+  busy() { let n = 0; for (const v of this.bv.values()) if (v.show) n++; return n }
+  /** 完工時的金色亮點 */
+  private sparkle(v: BV, w: number, h: number) { for (let k = 0; k < 12; k++) { const s = new Sprite(this.star); s.anchor.set(0.5); s.scale.set(0); s.position.set(v.c.x + (Math.random() - 0.5) * w, v.c.y - Math.random() * h); this.fx.addChild(s); this.puffs.push({ s, life: -Math.random() * 0.35, vx: (Math.random() - 0.5) * 12, vy: -16, k: 4, r: 620 }) } }
   confetti(x: number, y: number, n: number) { if (this.lowMotion) return; for (let k = 0; k < n; k++) { const s = new Sprite(Texture.WHITE); s.anchor.set(0.5); s.tint = [0xdb4f3f, 0xf0ae3c, 0x3f8f80, 0x4f7fa8, 0xfff9ea][k % 5]!; s.setSize(7, 4); s.position.set(x + (Math.random() - 0.5) * 60, y); this.fx.addChild(s); const a = -Math.PI / 2 + (Math.random() - 0.5) * 2, v = 90 + Math.random() * 230; this.puffs.push({ s, life: 0, vx: Math.cos(a) * v, vy: Math.sin(a) * v, k: 1, r: 2600 }) } }
 
   // ---------- 選取與預覽 ----------
@@ -309,7 +321,7 @@ export class Scene {
     if ((this.bubAt += dt) > 400) { this.bubAt = 0; this.bubbles() } if (this.sel && (this.linkAt += dt) > 700) { this.linkAt = 0; this.drawOver() }
     if (s.order > 1) { const a = this.spr[`spin_${Math.floor(this.t / 90) % 8}`]!; this.spin.texture = a.t; this.spin.anchor.set(a.ax, a.ay) }
     for (const v of this.bv.values()) if (v.pop < 1) { v.pop = Math.min(1, v.pop + dt / 420); const p = v.pop, e = 1 + Math.sin(p * Math.PI * 2.4) * 0.14 * (1 - p); v.c.scale.set(2 - e, e) }
-    for (const v of this.bv.values()) if (v.drop > 0) { v.drop = Math.max(0, v.drop - dt / 380); const n = v.c.children.length, o = v.drop * v.drop * 46; for (const j of [n - 2, n - 1]) { const q = v.c.children[j]!; q.y -= o - ((q as Sprite & { oy?: number }).oy ?? 0); (q as Sprite & { oy?: number }).oy = o } }
+    for (const [id, v] of this.bv) { if (v.c.alpha < 1) v.c.alpha = Math.min(1, v.c.alpha + dt / 260); if (!v.show) continue; const e = v.show.tick(dt), b = s.blds.get(id); if (b && e === 'dust') this.puffAt(v.c.x, v.c.y, 4); else if (b && e === 'spark') this.sparkle(v, b.n * 70, 30 + topOf(b.kind, b.floors.length) * HZ); if (v.show.done) v.show = null }
     for (let k = this.hops.length - 1; k >= 0; k--) { const h = this.hops[k]!; h.t += dt / 620; if (h.t < 0) continue; h.s.visible = true; if (h.t >= 1) { h.s.destroy(); this.hops.splice(k, 1); continue } h.s.position.set(h.a[0] + (h.b[0] - h.a[0]) * h.t, h.a[1] + (h.b[1] - h.a[1]) * h.t - Math.sin(h.t * Math.PI) * 20); h.s.alpha = Math.min(1, (1 - h.t) * 5) }
     if (!this.lowMotion) {
       for (const q of this.clouds.children) { q.x += dt * 0.012; if (q.x > 3500) q.x = -2200 }
@@ -319,7 +331,7 @@ export class Scene {
       }
       if (s.order > 4 && Math.random() < dt / 2600) { const [x, y] = this.px(16 + Math.random() * 8, 17 + Math.random() * 4, 3.4); this.confetti(x, y, 26) }
     }
-    for (let k = this.puffs.length - 1; k >= 0; k--) { const p = this.puffs[k]!; p.life += dt / p.r; if (p.life >= 1) { p.s.destroy(); this.puffs.splice(k, 1); continue } p.s.x += (p.vx * dt) / 1000; p.s.y += (p.vy * dt) / 1000; if (p.k === 1) { p.vy += dt * 0.22; p.vx *= 0.985; p.s.rotation += dt * 0.008; p.s.alpha = Math.min(1, (1 - p.life) * 3) } else { p.s.scale.set((p.k ? (p.k === 3 ? 0.1 : 0.15) : 0.45) + p.life * (p.k === 3 ? 0.4 : 0.75)); p.s.alpha = (p.k === 3 ? 0.55 : 0.7) * (1 - p.life) } }
+    for (let k = this.puffs.length - 1; k >= 0; k--) { const p = this.puffs[k]!; p.life += dt / p.r; if (p.life >= 1) { p.s.destroy(); this.puffs.splice(k, 1); continue } p.s.x += (p.vx * dt) / 1000; p.s.y += (p.vy * dt) / 1000; if (p.k === 4) { const q = Math.max(0, Math.sin(p.life * Math.PI)); p.s.scale.set(q * 0.55); p.s.rotation += dt * 0.002 } else if (p.k === 1) { p.vy += dt * 0.22; p.vx *= 0.985; p.s.rotation += dt * 0.008; p.s.alpha = Math.min(1, (1 - p.life) * 3) } else { p.s.scale.set((p.k ? (p.k === 3 ? 0.1 : 0.15) : 0.45) + p.life * (p.k === 3 ? 0.4 : 0.75)); p.s.alpha = (p.k === 3 ? 0.55 : 0.7) * (1 - p.life) } }
     // 點亮街道之後才有夜晚
     if (s.order > 0) this.dayT += dt; const T = (this.dayT / 1000) % 260, n = s.order > 0 ? Math.max(0, Math.min(1, (T - 170) / 14, (252 - T) / 8)) : 0; this.night = n; this.dark.visible = this.glowW.visible = n > 0.01
     if (n > 0.01) { const m = (a: number, b: number) => Math.round(a + (b - a) * n); this.dark.clear().rect(0, 0, this.w, this.h).fill((m(255, 104) << 16) | (m(255, 122) << 8) | m(255, 190)); this.lampGlow.alpha = n; this.bldGlow.alpha = n * 0.5 }

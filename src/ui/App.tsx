@@ -88,12 +88,13 @@ function Station({ b }: { b: Bld }) {
     <div className="crew" role="group" aria-label={t('p.crew')}><p className="row"><I n="man" s={20} />{t('p.crew')}<em><button onClick={() => game.crew(false)} disabled={!crew.length} aria-label={t('p.recall')} title={t('p.recall')}><I n="minus" s={18} /></button><b>{crew.length}</b><button onClick={() => game.crew(true)} aria-label={t('p.send')} title={t('p.send')}><I n="plus" s={18} /></button></em></p><p className="keys">{crew.length ? t('p.crewNow', { n: there, m: crew.length - there }) : t('p.crewWhy')}</p></div></>
 }
 function Menu() {
-  const o = ui((q) => q.menu), low = ui((q) => q.lowMotion), at = ui((q) => q.savedAt), touch = ui((q) => q.touch), [sure, setSure] = useState(false); useEffect(() => setSure(false), [o]); if (!o) return null
+  const o = ui((q) => q.menu), low = ui((q) => q.lowMotion), quick = ui((q) => q.quick), at = ui((q) => q.savedAt), touch = ui((q) => q.touch), [sure, setSure] = useState(false); useEffect(() => setSure(false), [o]); if (!o) return null
   const on = (k: 'music' | 'sfx') => <label className="chk"><input type="checkbox" checked={ui.getState()[k]} onChange={(e) => game.setPref({ [k]: e.target.checked })} />{t(`m.${k}`)}</label>
   return <div className="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) ui.setState({ menu: false }) }}><div className="p dlg" role="dialog" aria-label={t('u.menu')}><header><b>{t('u.menu')}</b><button onClick={() => ui.setState({ menu: false })} aria-label={t('u.close')}><I n="x" /></button></header>
     <button className="big" onClick={() => void game.save().then((k) => k && say('m.saved'))}>{t('m.save')}<small>{at ? t('m.at', { t: time(at) }) : t('m.auto')}</small></button>
     <Lang /><div className="two">{on('music')}{on('sfx')}</div>
     <label className="chk"><input type="checkbox" checked={low} onChange={(e) => game.setPref({ low: e.target.checked })} />{t('m.low')}</label>
+    <label className="chk"><input type="checkbox" checked={quick} onChange={(e) => game.setPref({ quick: e.target.checked })} />{t('m.quick')}</label>
     <p className="keys">{t(touch ? 'm.touch' : 'm.keys')}</p>
     <button className={`big ${sure ? 'bad' : ''}`} onClick={() => { if (sure) { ui.setState({ menu: false }); void game.reset() } else setSure(true) }}>{t(sure ? 'm.sure' : 'm.reset')}<small>{t(sure ? 'm.sureNote' : 'm.resetNote')}</small></button></div></div>
 }

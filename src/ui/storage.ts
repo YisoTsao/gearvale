@@ -43,7 +43,7 @@ export async function writeSave(json: string): Promise<number> {
 /** 打不開的存檔另外留一份原文 */
 export async function keepBad(raw: string) { try { await db.put('main:bad', raw) } catch { try { await ls.put('bad', raw) } catch { /* 盡力而為 */ } } }
 
-export interface Settings { ver: 1; lang?: 'zh' | 'en'; low?: boolean; music?: boolean; sfx?: boolean }
+export interface Settings { ver: 1; lang?: 'zh' | 'en'; low?: boolean; quick?: boolean; music?: boolean; sfx?: boolean }
 export const readSetSync = (): Settings | null => { try { const s = localStorage.getItem(LS + 'set'); return s ? (JSON.parse(s) as Settings) : null } catch { return null } }
 export const readSet = async (): Promise<Settings | null> => readSetSync() ?? (await db.get<Settings>('set').catch(() => undefined)) ?? null
 export async function writeSet(s: Settings) { await Promise.allSettled([db.put('set', s), ls.put('set', s)]) }
