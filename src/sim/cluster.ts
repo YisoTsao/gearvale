@@ -2,10 +2,10 @@ import { DX, DY, type Kind } from './data'
 import { MERGES, PATTERNS, RECIPES, type Look, type Shape } from './merge'
 
 /** 融合需要知道的建築資料。原本的建築都還在，建築群只是把它們的編號收在一起 */
-export interface Lot { id: number; kind: Kind; x: number; y: number; n: number; floors: readonly unknown[]; rot: number; solo: boolean }
+export interface Lot { id: number; kind: Kind; x: number; y: number; n: number; floors: readonly unknown[]; rot: number; solo: boolean; /** 顏色 */ v: number }
 export type XY = [number, number]
 /** at：每一棟在樣板裡的位置（以棟為單位），沒有對齊時是空的 */
-export interface Cluster { id: number; ids: number[]; shape: Shape; look: Look; rot: 0 | 1 | 2 | 3; recipe: string; at: Map<number, XY> }
+export interface Cluster { id: number; ids: number[]; shape: Shape; look: Look; rot: 0 | 1 | 2 | 3; recipe: string; at: Map<number, XY>; /** 整群的顏色：跟著最早蓋的那一棟 */ v: number }
 
 // ---------- 形狀辨識 ----------
 const turn = ([x, y]: XY): XY => [-y, x]
@@ -32,7 +32,7 @@ export function describe(M: Lot[]): Cluster {
   const L = [...M].sort((a, b) => a.id - b.id), f = L[0]!, n = f.n, even = L.every((b) => b.n === n && (b.x - f.x) % n === 0 && (b.y - f.y) % n === 0), pos = even ? norm(L.map((b) => [(b.x - f.x) / n, (b.y - f.y) / n])) : [], C = even ? pos : norm(L.flatMap((b) => Array.from({ length: b.n * b.n }, (_, i): XY => [b.x + (i % b.n), b.y + Math.floor(i / b.n)])))
   const { shape, rot } = even ? detect(C) : { shape: hollow(C) ? 'court' as const : 'mixed' as const, rot: 0 as const }, level = L.every((b) => b.floors.length === f.floors.length)
   const r = RECIPES.filter((q) => q.kind === f.kind && (q.shape === '*' || q.shape === shape) && (level || !q.level)).sort((a, b) => b.priority - a.priority)[0]!
-  return { id: f.id, ids: L.map((b) => b.id), shape, look: r.look, rot, recipe: r.id, at: new Map(pos.map((c, i) => [L[i]!.id, c])) }
+  return { id: f.id, v: f.v, ids: L.map((b) => b.id), shape, look: r.look, rot, recipe: r.id, at: new Map(pos.map((c, i) => [L[i]!.id, c])) }
 }
 
 // ---------- 建築群索引 ----------

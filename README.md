@@ -3,7 +3,7 @@
 整座平面城鎮就是一條生產線。劃街道、排工坊、加高樓層，把鐵礦做成腳踏車，再讓送貨員騎上自己做的腳踏車。
 
 - `bun install`、`bun run dev`、`bun run build`、`bun run test`
-- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）
+- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）
 - 效能：`node tools/bench.mjs`（畫面）、`bun tools/bench-cluster.ts`（分群演算法）；遊戲裡按 F3 開除錯面板
 - 進度看 `PROJECT_STATUS.md`，世界擴展 V2 的設計看 `docs/WORLD_V2_DESIGN.md`
 - 規則 `src/sim`（純邏輯，每秒 20 步，可重現），畫面 `src/render`（PixiJS 8），介面 `src/ui`（React）
@@ -20,6 +20,7 @@
 - 連通：`Sim.issues()` 用街道圖的連通性找斷點（斜角不算），教學步驟、泡泡、發亮格子都用它
 - 聲音：`src/ui/audio.ts` 用 Web Audio 即時合成，沒有外部音檔
 
+- 屋頂染色：圖集裡 `名稱~` 是屋頂的染色層，顏色在 `house.ts` 的 `ROOFS`
 - 建築融合：排列和配方在 `src/sim/merge.ts`，分群在 `cluster.ts`，拼圖在 `src/render/house.ts`，圖由 `tools/art/merge_sprites.py all` 產生。只重做建築圖、不動底圖時用 `tools/pack.py --sprites`
 - 操作：R 轉向、G 整群搬移、Z 復原、Shift+Z 或 Ctrl+Y 重做
 
