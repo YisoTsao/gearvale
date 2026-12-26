@@ -1,8 +1,8 @@
-"""把 art-raw 的原圖整理成遊戲用圖集：public/a/*.webp 與 src/data/atlas.json"""
-import json,os,glob,numpy as np
+"""把 art-raw 的原圖整理成遊戲用圖集：public/a/*.webp 與 src/data/atlas.json。加 --sprites 只重做精靈圖，不動底圖"""
+import json,os,glob,sys,numpy as np
 from PIL import Image
-R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; T=R+'art-raw/town/'; S=R+'art-raw/s/'; A=R+'public/a/'; os.makedirs(A,exist_ok=True); [os.remove(f) for f in glob.glob(A+'*')]
-mt={}; [mt.update(json.load(open(f))) for f in sorted(glob.glob(T+'meta_[bp]*.json'),key=os.path.getmtime)]; ms=json.load(open(S+'meta_b.json'))
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; T=R+'art-raw/town/'; S=R+'art-raw/s/'; A=R+'public/a/'; os.makedirs(A,exist_ok=True); ONLY='--sprites' in sys.argv; [os.remove(f) for f in glob.glob(A+'*') if not(ONLY and os.path.basename(f)[0]=='g')]
+mt={}; [mt.update(json.load(open(f))) for f in sorted(glob.glob(T+'meta_[bp]*.json'),key=os.path.getmtime)]; ms=json.load(open(S+'meta_b.json')) if os.path.exists(S+'meta_b.json') else {}
 def soft(im):  # 影子調淡、偏藍綠
     a=np.asarray(im.convert('RGBA')).astype('f4')/255; al=a[...,3]; sh=(a[...,:3].max(-1)<.06)&(al<.97); o=a.copy(); o[...,3]=np.where(sh,np.clip(al-.07,0,1)*.62,al); o[sh,:3]=(.07,.20,.24); return Image.fromarray((o*255).round().astype('u1'))
 def save(im,n,q=90): im.save(A+n,quality=q,method=4); print(n,im.size,os.path.getsize(A+n)//1024,'KB')
@@ -31,12 +31,14 @@ for n,im,ax,ay in L:
     else: sh=[0,h,0]; pages.append(dict(im=Image.new('RGBA',(P,P)),s=[sh],y=h)); pi=len(pages)-1
     pages[pi]['im'].paste(im,(sh[2]+2,sh[0]+2)); fr[n]=[pi,sh[2]+2,sh[0]+2,im.width,im.height,round(ax,1),round(ay,1)]; sh[2]+=w
 for i,p in enumerate(pages): save(p['im'].crop((0,0,P,p['y'])),f's{i}.webp',90)
-Image.MAX_IMAGE_PIXELS=None; GW,GH=7680,4320; G=Image.new('RGB',(GW,GH)); e=.006
-for u in(0,1): # 四塊底圖拼回一張
-    for v in(0,1): q=Image.open(T+f'ground_q{u}{v}.png').convert('RGB'); G.paste(q,(0 if u==0 else GW-q.width,GH-q.height if v==0 else 0))
-C=1080; tot=0
-G.resize((1920,1080),Image.LANCZOS).save(A+'g.webp',quality=82)
-for y in range(0,GH,C):
-    for x in range(0,GW,C): f=A+f'g{x//C}_{y//C}.webp'; G.crop((max(0,x-1),max(0,y-1),min(GW,x+C+1),min(GH,y+C+1))).save(f,quality=84,method=4); tot+=os.path.getsize(f)
+GW,GH,C=7680,4320,1080
+if not ONLY:
+    Image.MAX_IMAGE_PIXELS=None; G=Image.new('RGB',(GW,GH)); e=.006
+    for u in(0,1): # 四塊底圖拼回一張
+        for v in(0,1): q=Image.open(T+f'ground_q{u}{v}.png').convert('RGB'); G.paste(q,(0 if u==0 else GW-q.width,GH-q.height if v==0 else 0))
+    tot=0
+    G.resize((1920,1080),Image.LANCZOS).save(A+'g.webp',quality=82)
+    for y in range(0,GH,C):
+        for x in range(0,GW,C): f=A+f'g{x//C}_{y//C}.webp'; G.crop((max(0,x-1),max(0,y-1),min(GW,x+C+1),min(GH,y+C+1))).save(f,quality=84,method=4); tot+=os.path.getsize(f)
 json.dump(dict(pages=len(pages),frames=fr,gw=GW,gh=GH,gc=C),open(R+'src/data/atlas.json','w'),separators=(',',':'))
-print('ground',tot//1024,'KB; total MB',sum(os.path.getsize(f) for f in glob.glob(A+'*'))/1e6)
+print('total MB',sum(os.path.getsize(f) for f in glob.glob(A+'*'))/1e6)
