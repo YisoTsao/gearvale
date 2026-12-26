@@ -94,10 +94,10 @@ export class Scene {
     const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.roads(); for (const t of this.trees) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) }
     for (const [id, v] of this.bv) if (!s.blds.has(id)) { this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
     for (const b of s.blds.values()) {
-      const g = s.group(b.id), m = b.kind === 'house' ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}`; let v = this.bv.get(b.id); if (v?.key === key) continue
+      const g = s.group(b.id), m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}`; let v = this.bv.get(b.id); if (v?.key === key) continue
       const fresh = this.t > 500 && v?.form !== form, grew = !!v && fresh && v.floors < b.floors.length; if (v) this.kill(v)
       const [cx, cy] = [b.x + b.n / 2, b.y + b.n / 2], [sx, sy] = this.px(cx, cy), c = m ? this.stack(m) : this.body(b.kind, b.floors); c.position.set(sx, sy); c.zIndex = cx - cy; this.objs.addChild(c)
-      let sh: Sprite | null = null; const n = `sh${b.n}_${b.floors.length}`; if (this.spr[n] && b.kind !== 'mine' && b.kind !== 'rubber' && b.kind !== 'copper' && b.kind !== 'station') { sh = this.mk(n, cx, cy); this.shL.addChild(sh) }
+      let sh: Sprite | null = null; const n = `sh${b.n}_${b.floors.length}`; if (this.spr[n] && (g || b.kind !== 'mine' && b.kind !== 'rubber' && b.kind !== 'copper') && b.kind !== 'station') { sh = this.mk(n, cx, cy); this.shL.addChild(sh) }
       const glow = new Sprite(this.warm); glow.anchor.set(0.5); glow.position.set(sx, sy - 14 - b.floors.length * 14); glow.scale.set(b.n * 1.5, b.n * 1.1); this.bldGlow.addChild(glow)
       v = { c, sh, key, pop: fresh ? 0 : 1, bub: null, bk: '', puff: Math.random(), glow, bad: 0, drop: grew && !g && b.floors.length > 1 && c.children.length > 1 ? 1 : 0, form, floors: b.floors.length, smoke: m?.smoke ?? [] }; this.bv.set(b.id, v); if (fresh) this.puffAt(sx, sy, 6)
     }
@@ -295,7 +295,7 @@ export class Scene {
     for (const b of s.blds.values()) {
       const v = this.bv.get(b.id); if (!v || b.kind === 'hall') continue; if (b.kind === 'station') { v.bub?.destroy({ children: true }); v.bub = null; continue }
       // 整群共用出入口，泡泡掛在第一棟就好
-      const q = (s.group(b.id)?.id ?? b.id) === b.id ? cut.get(b.id) : undefined; let k = ''; if (q) k = `!${q.k},${q.item ?? ''}`; else if (b.kind !== 'house') { const m = b.work.find((w) => w.st === 1 && w.miss), full = b.work.some((w) => w.st === 2); if (m) k = m.miss!; else if (full && b.work.every((w) => w.st !== 0)) k = 'full' }
+      const q = b.kind !== 'house' || (s.group(b.id)?.id ?? b.id) === b.id ? cut.get(b.id) : undefined; let k = ''; if (q) k = `!${q.k},${q.item ?? ''}`; else if (b.kind !== 'house') { const m = b.work.find((w) => w.st === 1 && w.miss), full = b.work.some((w) => w.st === 2); if (m) k = m.miss!; else if (full && b.work.every((w) => w.st !== 0)) k = 'full' }
       v.bad = k ? v.bad + 400 : 0; if (k && v.bad < (q ? 900 : 3000)) k = v.bub ? k : ''; if (k === v.bk) continue; v.bk = k; v.bub?.destroy({ children: true }); v.bub = null; if (!k) continue
       const c = new Container(); if (q) { const x = new Text({ text: tr(`d.${q.k}`, { i: `@i.${q.item}` }), style: { fontFamily: 'PF, sans-serif', fontWeight: '800', fontSize: 14, fill: 0xffffff } }), w = x.width + (q.item ? 46 : 24), p = new Graphics(); p.moveTo(-7, -9).lineTo(0, 0).lineTo(7, -9).fill(0xc6492f).roundRect(-w / 2, -37, w, 29, 10).fill(0xc6492f).stroke({ width: 2, color: 0xfff9ea }); x.anchor.set(0.5); x.position.set(q.item ? 11 : 0, -22.5); c.addChild(p, x); if (q.item) { const i = new Sprite(this.spr[`i_${q.item}`]!.t); i.anchor.set(0.5); i.scale.set(0.25); i.position.set(-w / 2 + 18, -22.5); c.addChild(i) } }
       else { const bg = new Sprite(this.bubT[k === 'full' ? 1 : 0]!); bg.anchor.set(0.5, 1); bg.scale.set(0.5); c.addChild(bg); if (k !== 'full') { const i = new Sprite(this.spr[`i_${k}`]!.t); i.anchor.set(0.5); i.scale.set(0.31); i.y = -30; c.addChild(i) } } v.bub = c; this.bubL.addChild(c)
@@ -314,8 +314,8 @@ export class Scene {
     if (!this.lowMotion) {
       for (const q of this.clouds.children) { q.x += dt * 0.012; if (q.x > 3500) q.x = -2200 }
       if (c.z > 0.42) for (const b of s.blds.values()) {
-        const v = this.bv.get(b.id), home = b.kind === 'house', ch = home ? v?.smoke : CHIM[b.kind], big = b.kind === 'smelt'; if (!v || !ch?.length || (!home && !b.work.some((w) => w.on))) continue; v.puff += dt / (big ? 380 : 1500); if (v.puff <= 1 || this.puffs.length >= 260) continue
-        v.puff = Math.random() * 0.3; const o = ch[Math.floor(Math.random() * ch.length)]!, [x, y] = this.px(b.x + b.n / 2 + o[0], b.y + b.n / 2 + o[1], (home ? 0 : 0.1 + b.floors.length * FH) + o[2]), p = new Sprite(this.soft); p.anchor.set(0.5); p.position.set(x, y); p.scale.set(0.1); this.fx.addChild(p); this.puffs.push({ s: p, life: 0, vx: 7 + Math.random() * 7, vy: big ? -24 : -15, k: big ? 2 : 3, r: big ? 2600 : 3000 })
+        const v = this.bv.get(b.id), home = b.kind === 'house', ch = home || s.recipe(b.id) ? v?.smoke : CHIM[b.kind], big = b.kind === 'smelt'; if (!v || !ch?.length || (!home && !b.work.some((w) => w.on))) continue; v.puff += dt / (big ? 380 : 1500); if (v.puff <= 1 || this.puffs.length >= 260) continue
+        v.puff = Math.random() * 0.3; const o = ch[Math.floor(Math.random() * ch.length)]!, [x, y] = this.px(b.x + b.n / 2 + o[0], b.y + b.n / 2 + o[1], (ch === v.smoke ? 0 : 0.1 + b.floors.length * FH) + o[2]), p = new Sprite(this.soft); p.anchor.set(0.5); p.position.set(x, y); p.scale.set(0.1); this.fx.addChild(p); this.puffs.push({ s: p, life: 0, vx: 7 + Math.random() * 7, vy: big ? -24 : -15, k: big ? 2 : 3, r: big ? 2600 : 3000 })
       }
       if (s.order > 4 && Math.random() < dt / 2600) { const [x, y] = this.px(16 + Math.random() * 8, 17 + Math.random() * 4, 3.4); this.confetti(x, y, 26) }
     }

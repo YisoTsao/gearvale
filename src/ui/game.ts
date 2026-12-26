@@ -74,7 +74,7 @@ export class Game {
 
   // ---------- 工具 ----------
   setTool(t: Tool) { this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
-  select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, adding: false }); this.scene.select(b ? id : 0) }
+  select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, adding: false, fuse: -1 }); this.scene.ghost(null); this.scene.select(b ? id : 0) }
   fail(e: Msg) { toast(e, true); sound.play('err') }
   private act(e: Msg | null, ok?: Msg) { if (e) this.fail(e); else if (ok) toast(ok); this.bump(); this.refresh(); return !e }
   undo() { this.act(this.sim.undo(), msg('t.undone')) }
@@ -87,15 +87,20 @@ export class Game {
   turn() { const { tool, sel } = ui.getState(); if (tool) { if (this.canTurn()) { this.rot = (this.rot + 1) & 3; sound.play('tick'); this.refresh() } } else if (sel) { const e = this.sim.rotateAll(sel); this.act(e); if (!e) sound.play('tick') } }
   /** 拿起來，點到新位置才會真的搬；融合後的民宅整棟一起搬 */
   moveSel() { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; if (b.kind === 'hall') { this.fail(msg('e.hallMove')); return } this.setTool({ k: 'move', ids: this.sim.members(b.id).map((q) => q.id) }) }
-  splitSel() { if (this.act(this.sim.split(ui.getState().sel), msg('t.split'))) sound.play('del') }
+  splitSel() { const w = this.sim.recipe(ui.getState().sel); if (this.act(this.sim.split(ui.getState().sel), msg(w ? 't.unfused' : 't.split'))) sound.play('del') }
   mergeSel() { const id = ui.getState().sel; if (this.act(this.sim.merge(id))) { sound.play('build'); const g = this.sim.group(id); if (g) say('t.joined', { c: `@c.${g.shape}` }) } }
   addFloor(k: FloorKind) { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; const L = this.sim.lows(b.id), home = b.kind === 'house'; if (this.act(home ? this.sim.raiseAll(b.id) : this.sim.addFloor(b.id, k), msg('t.floorUpCost', { b: this.label(b.id), n: L[0]!.floors.length, c: FLOOR_TUBES * L.length }))) { ui.setState({ adding: false }); sound.play('floor') } }
   /** 打開加層選單；鋼管不夠就說還缺多少 */
   askFloor(one: FloorKind | null) { const e = this.sim.short('floor', this.sim.lows(ui.getState().sel).length); if (e) this.fail(e); else if (one) this.addFloor(one); else ui.setState({ adding: true }) }
-  dropFloor() { if (this.act(this.sim.group(ui.getState().sel) ? this.sim.lowerAll(ui.getState().sel) : this.sim.dropFloor(ui.getState().sel), msg('t.removed'))) sound.play('del') }
+  dropFloor() { if (this.act(this.sim.blds.get(ui.getState().sel)?.kind === 'house' ? this.sim.lowerAll(ui.getState().sel) : this.sim.dropFloor(ui.getState().sel), msg('t.removed'))) sound.play('del') }
   removeSel() { const id = ui.getState().sel; if (this.act(this.sim.removeAll(id), msg('t.removed'))) { this.select(0); sound.play('del') } }
   /** 這棟叫什麼：融合後用整棟的名字 */
   label(id: number) { const g = this.sim.group(id); return g ? `@c.${g.shape}` : `@b.${this.sim.blds.get(id)?.kind}` }
+  /** 面板列出的融合方案 */
+  fuseList() { const b = this.sim.blds.get(ui.getState().sel); return b ? this.sim.options(b) : [] }
+  /** 先看成果：地圖上換成融合後的樣子，還沒有真的融合 */
+  showFuse(k: number) { ui.setState({ fuse: k }); const q = this.fuseList()[k]; if (!q) { this.scene.ghost(null); return } const lots = q.ids.map((i) => this.sim.blds.get(i)!); this.scene.ghost({ k: 'set', set: lots, ok: true, join: { c: this.sim.draft(q.r, q.ids), lots } }) }
+  doFuse() { const q = this.fuseList()[ui.getState().fuse]; if (!q) return; ui.setState({ fuse: -1 }); this.scene.ghost(null); if (this.act(this.sim.fuse(q.r.id, q.ids), msg('t.fused', { c: `@c.${q.r.id}` }))) sound.play('order') }
   /** 從纜車站派人過河，或叫回來 */
   crew(on: boolean) { const l = this.sim.lineOf(ui.getState().sel); if (l && this.act(on ? this.sim.send(l) : this.sim.recall(l), msg(on ? 't.sent' : 't.recalled'))) sound.play('tick') }
   toggleFirst() { const b = this.sim.blds.get(ui.getState().sel); if (b) { b.first = !b.first; this.bump() } }
@@ -107,7 +112,7 @@ export class Game {
         const n = DEFS[tool.kind].size, x = h[0] - ((n - 1) >> 1), y = h[1] - ((n - 1) >> 1), why = s.canPlace(tool.kind, x, y)
         // 剛蓋好的那棟還在游標下面：這不是錯誤，等游標移開再預覽下一棟
         const mine = this.fresh.length > 0 && this.fresh.some(([a, b]) => a >= x && a < x + n && b >= y && b < y + n); if (this.fresh.length && !mine) this.fresh = []
-        if (mine) m = msg('t.built', { b: `@b.${tool.kind}` }); else { ok = !why; bad = !!why; const S = this.shade(tool.kind, x, y), join = ok ? s.preview([S]) : null; m = why ?? (join ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : this.tip(tool.kind, x, y)); g = { k: 'set', set: [S], ok, join }; if (ok) this.plan = () => { const e = s.place(tool.kind, x, y, S.rot); if (!e) { this.fresh = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.fresh.push([x + i, y + j]) } return e } }
+        if (mine) m = msg('t.built', { b: `@b.${tool.kind}` }); else { ok = !why; bad = !!why; const S = this.shade(tool.kind, x, y), join = ok ? s.preview([S]) : null; m = why ?? (join ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : ok && s.mayFuse(S) ? msg('t.canFuse', { c: `@c.${s.mayFuse(S)!.id}` }) : this.tip(tool.kind, x, y)); g = { k: 'set', set: [S], ok, join }; if (ok) this.plan = () => { const e = s.place(tool.kind, x, y, S.rot); if (!e) { this.fresh = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.fresh.push([x + i, y + j]) } return e } }
       } else if (tool.k === 'move') {
         const B = tool.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), L = spin(B, this.rot), X = Math.min(...L.map((b) => b.x)), Y = Math.min(...L.map((b) => b.y)), W = Math.max(...L.map((b) => b.x + b.n)) - X, H = Math.max(...L.map((b) => b.y + b.n)) - Y, dx = h[0] - ((W - 1) >> 1) - X, dy = h[1] - ((H - 1) >> 1) - Y
         const to: Spot[] = L.map((b) => ({ id: b.id, x: b.x + dx, y: b.y + dy, rot: this.sim.turns(B[0]!.kind) ? b.rot : 0 })), set: Shade[] = to.map((q, i) => ({ ...B[i]!, ...q })), why = s.canMove(to), join = why || B[0]!.kind !== 'house' ? null : s.preview(set); ok = !why; bad = !!why

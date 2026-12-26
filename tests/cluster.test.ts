@@ -120,7 +120,7 @@ describe('顏色、整棟操作', () => {
     expect(s.rotateAll(a!.id)).toBeNull(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); expect(s.removeAll(a!.id)).toBeNull(); expect(s.blds.has(a!.id) || s.blds.has(c!.id)).toBe(false); s.undo(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); sound(s)
   })
   it('不能拆光所有民宅：整棟都留著', () => { const s = Sim.fresh(); for (const b of [...s.blds.values()]) if (b.kind === 'house' && b.x === 12) s.remove(b.id); const [a, b] = [...s.blds.values()].filter((q) => q.kind === 'house'); s.stock.ingot = 99; const [p] = homes(s, [[0, 0], [1, 0]]); s.remove(a!.id); s.remove(b!.id); expect(s.removeAll(p!.id)!.k).toBe('e.lastHouse'); expect(shape(s, p!.id)![0]).toBe('pair'); sound(s) })
-  it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_.*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
+  it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_(?!works).*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
 })
 
 describe('派人搭纜車', () => {

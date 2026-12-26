@@ -1,11 +1,12 @@
 import { DX, DY, type Kind } from './data'
+import type { FuseId } from './fuse'
 import { MERGES, PATTERNS, RECIPES, type Look, type Shape } from './merge'
 
 /** 融合需要知道的建築資料。原本的建築都還在，建築群只是把它們的編號收在一起 */
 export interface Lot { id: number; kind: Kind; x: number; y: number; n: number; floors: readonly unknown[]; rot: number; solo: boolean; /** 顏色 */ v: number }
 export type XY = [number, number]
 /** at：每一棟在樣板裡的位置（以棟為單位），沒有對齊時是空的 */
-export interface Cluster { id: number; ids: number[]; shape: Shape; look: Look; rot: 0 | 1 | 2 | 3; recipe: string; at: Map<number, XY>; /** 整群的顏色：跟著最早蓋的那一棟 */ v: number }
+export interface Cluster { id: number; ids: number[]; shape: Shape | FuseId; look: Look | 'works'; rot: 0 | 1 | 2 | 3; recipe: string; at: Map<number, XY>; /** 整群的顏色：跟著最早蓋的那一棟 */ v: number }
 
 // ---------- 形狀辨識 ----------
 const turn = ([x, y]: XY): XY => [-y, x]
@@ -40,6 +41,7 @@ export function describe(M: Lot[]): Cluster {
 export interface Land { at(x: number, y: number): number; get(id: number): Lot | undefined }
 export const canJoin = (a: Lot, b: Lot) => a.kind === b.kind && MERGES.has(a.kind) && !a.solo && !b.solo
 /** 共享邊界的鄰居。只有角落碰到、或中間隔著街道的不算 */
+export { beside as touching }
 export function beside(land: Land, b: Lot): Lot[] {
   const s = new Set<number>(); for (let k = 0; k < b.n; k++) for (const i of [land.at(b.x + k, b.y - 1), land.at(b.x + b.n, b.y + k), land.at(b.x + k, b.y + b.n), land.at(b.x - 1, b.y + k)]) if (i && i !== b.id) s.add(i)
   return [...s].map((i) => land.get(i)).filter((q): q is Lot => !!q)
