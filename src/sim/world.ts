@@ -37,6 +37,8 @@ export const WONDER: { need: Partial<Bag>; aid: number }[] = [
   { need: { ingot: 80, tube: 80, food: 40 }, aid: 1 }, { need: { gear: 60, wire: 40, cabin: 10 }, aid: 2 }, { need: { chip: 30, post: 40, bike: 20 }, aid: 2 },
 ]
 export const AID = 20
+/** 單程的車船卸完貨後，再過幾步才離開畫面 */
+const LEAVE = 80
 /** 發展階段：第 n 項是從第 n+1 階段升到下一階段的條件。文字在字典的 q.<階段>.<第幾條> */
 export const STAGES: { now: (w: World) => number; goal: number }[][] = [
   [{ now: (w) => w.count('harbor'), goal: 1 }, { now: (w) => w.dealsDone, goal: 1 }],
@@ -131,14 +133,14 @@ export class World {
   // ---------- 外國港口 ----------
   deal(p: PartnerId) { const d = this.deals[p], L = PARTNERS[p].deals, [item, n, get, m] = L[d.i % L.length]!, k = 1 + GROW * Math.min(4, Math.floor(d.done / L.length)); return { item, n: Math.round(n * k), get, m: Math.round(m * k), got: d.got } }
   /** 交易單完成：對方用自己的船把東西送過來 */
-  private close(p: PartnerId, to: CityId, mode: Port) { const d = this.deal(p), q = this.deals[p], t = legs(mode, p, to); q.i++; q.done++; q.got = 0; this.ship({ id: this.seq++, route: 0, mode, from: p, to, item: d.get, n: d.m, go: this.tick, at: this.tick + t, end: this.tick + t, done: false }); this.ev.push({ t: 'deal', id: p, item: d.get, n: d.m }) }
+  private close(p: PartnerId, to: CityId, mode: Port) { const d = this.deal(p), q = this.deals[p], t = legs(mode, p, to); q.i++; q.done++; q.got = 0; this.ship({ id: this.seq++, route: 0, mode, from: p, to, item: d.get, n: d.m, go: this.tick, at: this.tick + t, end: this.tick + t + LEAVE, done: false }); this.ev.push({ t: 'deal', id: p, item: d.get, n: d.m }) }
 
   // ---------- 航線與新城市 ----------
-  canRoute(from: CityId, port: number, to: SiteId): Msg | null {
+  canRoute(from: CityId, port: number, to: SiteId, item?: Item): Msg | null {
     const c = this.city(from), b = c?.sim.blds.get(port); if (!b || !isPort(b.kind)) return msg('e.gone'); if (!reaches(b.kind, from, to)) return msg('e.reach', { b: `@b.${b.kind}`, c: `@v.${to}` }); if (this.routes.filter((r) => r.from === from && r.port === port).length >= SLOTS) return msg('e.slots', { n: SLOTS })
-    if (isCity(to) && !this.city(to)) return msg('e.noCity'); if (isCity(to) && !this.dest({ to, mode: b.kind })) return msg('e.noPort', { c: `@v.${to}`, b: `@b.${b.kind}` }); return null
+    if (isCity(to) && !this.city(to)) return msg('e.noCity'); if (isCity(to) && !this.dest({ to, mode: b.kind })) return msg('e.noPort', { c: `@v.${to}`, b: `@b.${b.kind}` }); if (this.routes.some((r) => r.from === from && r.port === port && r.to === to && (!isCity(to) || r.item === item))) return msg('e.sameRoute'); return null
   }
-  addRoute(from: CityId, port: number, to: SiteId, item: Item): Msg | null { const e = this.canRoute(from, port, to); if (e) return e; const mode = this.city(from)!.sim.blds.get(port)!.kind as Port; if (this.routes.some((r) => r.from === from && r.port === port && r.to === to && (!isCity(to) || r.item === item))) return msg('e.sameRoute'); this.routes.push({ id: this.seq++, from, port, mode, to, item, on: true, last: this.tick }); return null }
+  addRoute(from: CityId, port: number, to: SiteId, item: Item): Msg | null { const e = this.canRoute(from, port, to, item); if (e) return e; const mode = this.city(from)!.sim.blds.get(port)!.kind as Port; this.routes.push({ id: this.seq++, from, port, mode, to, item, on: true, last: this.tick }); return null }
   delRoute(id: number) { this.routes = this.routes.filter((r) => r.id !== id) }
   /** 哪些港站能把建城材料送過去 */
   private launch(to: CityId): { c: City; b: Bld } | undefined { for (const c of [this.city(this.cur)!, ...this.cities]) for (const b of this.ports(c)) if (reaches(b.kind as Port, c.id, to)) return { c, b }; return undefined }
@@ -146,7 +148,7 @@ export class World {
     if (this.city(to) || this.ships.some((s) => s.settle && s.to === to)) return msg('e.gone'); if (this.stage < 2) return msg('e.stage', { n: 2, s: '@g.2' }); const L = this.launch(to); if (!L) return msg(CITIES[to].land ? 'e.needPort' : 'e.needSea')
     for (const k of ['ingot', 'tube'] as const) if (L.c.sim.stock[k] < SETTLE[k]) return msg('e.settle', { c: `@v.${L.c.id}`, i: `@i.${k}`, a: L.c.sim.stock[k], b: SETTLE[k] }); return null
   }
-  startCity(to: CityId): Msg | null { const e = this.canSettle(to); if (e) return e; const { c, b } = this.launch(to)!, mode = b.kind as Port, t = legs(mode, c.id, to); for (const k of ['ingot', 'tube'] as const) c.sim.stock[k] -= SETTLE[k]; this.ship({ id: this.seq++, route: 0, mode, from: c.id, to, item: 'ingot', n: 0, go: this.tick, at: this.tick + t, end: this.tick + t, done: false, settle: { ...SETTLE } }); return null }
+  startCity(to: CityId): Msg | null { const e = this.canSettle(to); if (e) return e; const { c, b } = this.launch(to)!, mode = b.kind as Port, t = legs(mode, c.id, to); for (const k of ['ingot', 'tube'] as const) c.sim.stock[k] -= SETTLE[k]; this.ship({ id: this.seq++, route: 0, mode, from: c.id, to, item: 'ingot', n: 0, go: this.tick, at: this.tick + t, end: this.tick + t + LEAVE, done: false, settle: { ...SETTLE } }); return null }
   private settle(id: CityId, g: { ingot: number; tube: number }) { const q = CITIES[id], s = Sim.fresh(new Geo(q.seed, false, 8, q.bio)); s.order = OPEN_WILD; s.hall.inv = { ...bag(), ...g }; this.cities.push({ id, sim: s }); this.chill(); this.rules(); this.ev.push({ t: 'city', id }) }
 
   // ---------- 發展階段、專精、世界工程 ----------

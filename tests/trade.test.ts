@@ -71,3 +71,10 @@ test('存檔讀檔：城市、航線、路上的運送單和交易進度都在',
   expect(q.cur).toBe('ridge'); expect(q.sim.geo.bio).toBe('autumn'); expect(q.stage).toBe(2); expect(q.routes).toEqual(w.routes); expect(q.ships).toEqual(w.ships); expect(q.deals).toEqual(w.deals); expect(all(q, 'post')).toBe(n); run(q, 200); expect(all(q, 'post')).toBe(n); expect(q.city('home')!.sim.cold).toBe(true); expect(o.ver).toBe(8)
   expect(World.load(Sim.fresh().save()).cities.length).toBe(1); expect([...CITY_IDS].every(isCity)).toBe(true)
 })
+test('整條路真的走得通：紅葉嶺的熔鐵坊出貨，送貨員搬到貨運站，貨車載回齒輪谷', () => {
+  for (const cur of ['ridge', 'home'] as const) {
+    const w = start(2), R = join(w, 'ridge'), a = put(w.home, 'coach', 26, 22), at = (k: Kind, nx: number, ny: number) => { R.stock.ingot = R.stock.tube = 99; let b: [number, number] | null = null, d0 = 1e9; for (let y = 5; y < 35; y++) for (let x = 9; x < 38; x++) { const d = Math.abs(x - nx) + Math.abs(y - ny); if (d < d0 && !R.canPlace(k, x, y)) { b = [x, y]; d0 = d } } expect(R.place(k, ...b!)).toBeNull(); return [...R.blds.values()].at(-1)! }, way = (b: Bld) => { const p = R.plan(idx(b.x + 1, b.y + 1), idx(23, 17)); if (p) R.addRoad(p) }
+    const m = at('mine', 30, 9), s = at('smelt', m.x - 5, m.y), c = at('coach', 20, 10); way(m); way(s); way(c); R.stock.ingot = 40; w.view(cur); expect(w.addRoute('ridge', c.id, 'home', 'ingot')).toBeNull(); run(w, 420)
+    expect(R.made.ingot).toBeGreaterThan(30); expect(w.trips.coach, cur).toBeGreaterThan(0); expect(w.moved).toBeGreaterThanOrEqual(8); expect(a.kind).toBe('coach')
+  }
+})

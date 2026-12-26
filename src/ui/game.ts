@@ -1,12 +1,13 @@
 import { Scene, type Ghost, type Shade } from '../render/scene'
-import { DEFS, FLOOR_TUBES, MARKS, USES, HOUSE_INGOTS, STATION_TUBES, type Kind } from '../sim/data'
+import { DEFS, FLOOR_TUBES, MARKS, PORTS, USES, HOUSE_INGOTS, STATION_TUBES, type Item, type Kind } from '../sim/data'
 import { CH, WX, WY, ckAt, ckx, cky, idx } from '../sim/map'
 import { OPEN_MT, OPEN_WILD, ORDERS, okey } from '../sim/orders'
-import { Sim, spin, type Bld, type FloorKind, type Save, type Spot } from '../sim/sim'
+import { spin, type Sim, type Bld, type FloorKind, type Save, type Spot } from '../sim/sim'
 import { detect, msg, setLang, tm, type Lang, type Msg } from '../i18n'
 import { sound } from './audio'
 import { claimWriter, keepBad, readSet, readSetSync, readSlots, writeSave, writeSet, type Settings } from './storage'
 import { reward, say, toast, ui, type Tab, type Tool } from './store'
+import { World, type CityId, type SiteId, type WorldEv } from '../sim/world'
 import { NAMES, type PolicyId, type Zone } from '../sim/zone'
 
 export const TOOLS: { tool: NonNullable<Tool>; key: string }[] = [{ tool: { k: 'road' }, key: '1' }, ...(['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'house'] as const).map((kind, i) => ({ tool: { k: 'bld' as const, kind }, key: String(i + 2) }))]
@@ -15,20 +16,20 @@ export const MT_TOOLS: typeof TOOLS = ([['station', '0'], ['copper', 'C'], ['wir
 /** 過橋之後多出來的工具 */
 export const WILD_TOOLS: typeof TOOLS = ([['depot', 'T'], ['farm', 'F'], ['inn', 'I'], ['lab', 'L']] as const).map(([kind, key]) => ({ tool: { k: 'bld' as const, kind }, key }))
 /** 工具變多之後分成幾類 */
-export const TABS: Record<Tab, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'farm', 'lab'], live: ['house', 'inn'], move: ['station', 'depot'], mark: [...MARKS] }
-export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); return [all[0]!, ...TABS[tab].map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
+export const TABS: Record<Tab, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'farm', 'lab'], live: ['house', 'inn'], move: ['station', 'depot', ...PORTS], mark: [...MARKS, 'wonder'] }
+export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); return [all[0]!, ...TABS[tab].filter((kind) => kind !== 'station' || game.sim.geo.home).map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
 /** 分區的名字：玩家取的，或名稱庫裡的 */
 export const zoneKey = (z: Pick<Zone, 'id' | 'use' | 'name'>) => z.name || `@z.${z.use}.${(z.id - 1) % NAMES}`
-export const toolsNow = () => { const o = game.sim.order; return [...TOOLS, ...(o >= OPEN_MT ? MT_TOOLS : []), ...(o >= OPEN_WILD ? WILD_TOOLS : [])] }
+export const toolsNow = () => { const o = game.sim.order; return [...TOOLS, ...(o >= OPEN_MT ? MT_TOOLS.filter((q) => q.key !== '0' || game.sim.geo.home) : []), ...(o >= OPEN_WILD ? WILD_TOOLS : [])] }
 type P2 = [number, number]
 export class Game {
-  scene = new Scene(); sim = Sim.fresh(); private acc = 0; private uiAt = 0
+  scene = new Scene(); world = World.fresh(); /** 正在看的城市 */ get sim(): Sim { return this.world.sim } private acc = 0; private uiAt = 0
   private ptr = new Map<number, { x: number; y: number; x0: number; y0: number; pan: boolean; moved: boolean; b: number }>(); private hover: P2 | null = null; private drag: P2 | null = null; private anchor: P2 | null = null; private plan: (() => Msg | null) | null = null; private fresh: P2[] = []; private prefs: Settings = { ver: 1 }; private hold = false; private busy: Promise<boolean> | null = null; private was: { o: number; ok: boolean[] } = { o: -1, ok: [] }; private keys = new Set<string>(); private pinch = 0; /** 下一棟的朝向 */ private rot = 0
 
   async start(el: HTMLElement) {
     const early = readSetSync(); this.usePrefs(early ?? { ver: 1 }); if (!early) { const late = await readSet(); if (late) this.usePrefs(late) }
-    const mine = await claimWriter(() => void this.takeOver()); if (!mine) ui.setState({ other: 'busy' }); const old = await this.restore(); if (old) this.sim = old
-    this.scene.lowMotion = ui.getState().lowMotion; await this.scene.init(el, this.sim, (p) => ui.setState({ load: p })); this.scene.zoneName = (z) => tm(msg('z.label', { n: zoneKey(z), u: `@u.${z.use}` })); this.scene.onFrame = (dt) => this.tick(dt); this.home(); this.input(this.scene.app.canvas)
+    const mine = await claimWriter(() => void this.takeOver()); if (!mine) ui.setState({ other: 'busy' }); const old = await this.restore(); if (old) this.world = old
+    this.scene.lowMotion = ui.getState().lowMotion; this.scene.trade = this.world; this.scene.wonder = this.world.phase; await this.scene.init(el, this.sim, (p) => ui.setState({ load: p })); this.scene.zoneName = (z) => tm(msg('z.label', { n: zoneKey(z), u: `@u.${z.use}` })); this.scene.onFrame = (dt) => this.tick(dt); this.home(); this.input(this.scene.app.canvas)
     setInterval(() => void this.save(), 20000); setInterval(() => { if (ui.getState().saveErr) void this.save() }, 5000)
     document.addEventListener('visibilitychange', () => { sound.hold(document.hidden); if (document.hidden) void this.save() }); for (const k of ['pointerdown', 'keydown'] as const) addEventListener(k, () => sound.wake(), true)
     addEventListener('beforeunload', (e) => { if (ui.getState().saveErr) e.preventDefault() }); ui.setState({ ready: true, intro: !old && !ui.getState().gate })
@@ -52,28 +53,44 @@ export class Game {
   pickLand(k: number) { this.select(0); ui.setState({ land: k + 1 }); this.scene.lot(k) }
   openLand() { const k = ui.getState().land - 1; if (k < 0) return; if (this.act(this.sim.openLand(k), msg('t.opened'))) { sound.play('order'); this.select(0); this.scene.flash(WX + ckx(k) * CH, WY + cky(k) * CH, CH, 0xfff2c8); void this.save() } }
   private tick(dt: number) {
-    const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.sim.step() } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush()
+    const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.world.step() } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush()
     if ((this.uiAt += dt) > 200) { this.uiAt = 0; this.bump() }
     const K = this.keys; if (K.size) { this.scene.stay(); const q = dt * 1.1; this.scene.pan((K.has('a') || K.has('arrowleft') ? q : 0) - (K.has('d') || K.has('arrowright') ? q : 0), (K.has('w') || K.has('arrowup') ? q : 0) - (K.has('s') || K.has('arrowdown') ? q : 0)) }
   }
   private flush() {
+    const V = this.world.ev; if (V.length) { this.world.ev = []; this.news(V) }
     const E = this.sim.ev; if (!E.length) return; this.sim.ev = []; this.scene.events(E)
     for (const e of E) if (e.t === 'got') sound.play('got'); else if (e.t === 'zone') { if (e.up) { const z = this.sim.zone(e.id); if (z) { say('z.new', { z: zoneKey(z) }); sound.play('order') } } else if (e.use) say('z.gone', { z: zoneKey({ id: e.id, use: e.use, name: e.name ?? '' }) }) } else if (e.t === 'order') { reward(e.i); sound.play('order'); void this.save(); if (e.i === 4 || e.i === ORDERS.length - 1) setTimeout(() => ui.setState({ finale: true }), 6800); if (e.i === OPEN_MT - 1) setTimeout(() => this.hill(), 2500); else if (!ui.getState().tool && !this.ptr.size) { const st = this.sim.lines[0] && this.sim.blds.get(this.sim.lines[0].b); this.scene.tour(...(e.i === 6 && st ? [st.x + 1, st.y + 1] as const : e.i === 8 ? [-9, 18] as const : [19, 19] as const)) } }
   }
   /** 測試用：快轉 */
-  fast(sec: number) { for (let i = 0; i < sec * 20; i++) this.sim.step(); this.flush(); this.bump() }
+  fast(sec: number) { for (let i = 0; i < sec * 20; i++) this.world.step(); this.flush(); this.bump() }
   bump() { ui.setState((s) => ({ rev: s.rev + 1 })); if (ui.getState().sel && !this.sim.blds.has(ui.getState().sel)) this.select(0); if (ui.getState().zone && !this.sim.zone(ui.getState().zone)) this.select(0); this.steps() }
   /** 做好的步驟被拆掉時，退回並提醒 */
   private steps() { const i = this.sim.order, o = ORDERS[i]; if (!o) return; const ok = o.steps.map((q) => q.ok(this.sim)); if (this.was.o === i) { const k = ok.findIndex((v, j) => !v && this.was.ok[j] && !o.steps[j]!.live); if (k >= 0) toast(msg('o.back', { s: `@${okey(i, k)}` }), true) } this.was = { o: i, ok } }
 
   // ---------- 存檔 ----------
   /** 讀出最新的一份。讀不到或打不開時開啟對話框讓玩家決定，絕不自己清空 */
-  private async restore(): Promise<Sim | null> {
+  private async restore(): Promise<World | null> {
     let L; try { L = await readSlots() } catch { ui.setState({ gate: 'read' }); return null }
-    for (const [k, q] of L.entries()) try { if (q.bad) throw 0; const o = JSON.parse(q.slot.json) as Save, s = Sim.load(o); if (k) { await keepBad(L[0]!.slot.json); toast(msg('s.backup'), true) } if (o.set && Object.keys(this.prefs).length < 2) this.usePrefs({ ...(o.set as Partial<Settings>), ver: 1 }); ui.setState({ savedAt: q.slot.at }); return s } catch { /* 換下一份 */ }
+    for (const [k, q] of L.entries()) try { if (q.bad) throw 0; const o = JSON.parse(q.slot.json) as Save, s = World.load(o); if (k) { await keepBad(L[0]!.slot.json); toast(msg('s.backup'), true) } if (o.set && Object.keys(this.prefs).length < 2) this.usePrefs({ ...(o.set as Partial<Settings>), ver: 1 }); ui.setState({ savedAt: q.slot.at }); return s } catch { /* 換下一份 */ }
     if (L.length) ui.setState({ gate: 'bad' }); return null
   }
-  private swap(s: Sim) { this.select(0); this.setTool(null); this.sim = s; this.was.o = -1; this.scene.reset(s); this.home() }
+  private swap(w: World) { this.world = w; this.enter() }
+  /** 換成目前這座城市的畫面 */
+  private enter() { this.select(0); this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.was.o = -1; this.scene.trade = this.world; this.scene.wonder = this.world.phase; this.scene.reset(this.sim); this.home() }
+  // ---------- 世界地圖 ----------
+  /** 打開世界地圖。port 是正要從哪個港站開航線 */
+  atlas(on = !ui.getState().atlas, port = 0) { if (on && !this.world.open) return; this.setTool(null); this.select(0); if (on && ui.getState().zmap) this.zoneMap(false); ui.setState({ atlas: on, site: port ? '' : this.world.cur, port: port ? `${this.world.cur}:${port}` : '' }) }
+  /** 到另一座城市；原本那座會繼續運作 */
+  visit(id: CityId) { ui.setState({ atlas: false }); if (id === this.world.cur) return; this.world.view(id); this.enter(); sound.play('tick'); void this.save() }
+  settle(id: CityId) { if (this.act(this.world.startCity(id), msg('r.sent'))) { sound.play('order'); void this.save() } }
+  route(from: CityId, port: number, to: SiteId, item: Item) { if (this.act(this.world.addRoute(from, port, to, item), msg('r.opened'))) { sound.play('build'); ui.setState({ port: '' }) } }
+  unroute(id: number) { this.world.delRoute(id); say('r.closed'); sound.play('del'); this.bump() }
+  pauseRoute(id: number) { const r = this.world.routes.find((q) => q.id === id); if (r) { r.on = !r.on; sound.play('tick'); this.bump() } }
+  private news(L: WorldEv[]) {
+    for (const e of L) if (e.t === 'stage') { ui.setState({ stage: e.n }); setTimeout(() => ui.setState((s) => (s.stage === e.n ? { stage: 0 } : {})), 9000); sound.play('order'); void this.save() } else if (e.t === 'city') { say('r.city', { c: `@v.${e.id}` }); sound.play('order'); void this.save() } else if (e.t === 'deal') { say('r.dealOk', { c: `@v.${e.id}`, i: `@i.${e.item}`, n: e.n }); sound.play('got') }
+      else if (e.t === 'wonder') { this.scene.wonder = this.world.phase; this.scene.touch(); say('r.wonder', { n: e.n }); sound.play('order'); void this.save(); if (e.n >= 3) setTimeout(() => ui.setState({ finale: true, won: true, atlas: false }), 5000) }
+  }
   async retryRead() { ui.setState({ gate: null }); const s = await this.restore(); if (s) { this.hold = false; this.swap(s); ui.setState({ intro: false, saveErr: false }) } else if (!ui.getState().gate) ui.setState({ intro: true }) }
   /** 讀不到存檔也想先玩：這段期間不寫入，免得蓋掉先前的小鎮 */
   playUnsaved() { this.hold = true; ui.setState({ gate: null, intro: true, saveErr: true }) }
@@ -86,13 +103,13 @@ export class Game {
     const u = ui.getState(); if (u.other || u.gate || (!force && (!u.ready || u.intro))) return false
     try {
       if (this.hold) { const L = await readSlots(); if (L.length) { ui.setState({ gate: 'found' }); return false } this.hold = false }
-      const at = await writeSave(JSON.stringify({ ...this.sim.save(), set: { ...this.prefs } })); if (ui.getState().saveErr) say('s.back'); ui.setState({ savedAt: at, saveErr: false }); return true
+      const at = await writeSave(JSON.stringify({ ...this.world.save(), set: { ...this.prefs } })); if (ui.getState().saveErr) say('s.back'); ui.setState({ savedAt: at, saveErr: false }); return true
     } catch { if (!ui.getState().saveErr) sound.play('err'); ui.setState({ saveErr: true }); return false }
   }
-  async reset() { this.swap(Sim.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null }); await this.save(true) }
+  async reset() { this.swap(World.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null }); await this.save(true) }
 
   // ---------- 工具 ----------
-  setTool(t: Tool) { this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
+  setTool(t: Tool) { this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.gate[t.kind] ?? this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
   select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, adding: false, fuse: -1, land: 0, zone: 0 }); this.scene.zoneSel = 0; this.scene.ghost(null); this.scene.lot(-1); this.scene.select(b ? id : 0) }
   fail(e: Msg) { toast(e, true); sound.play('err') }
   private act(e: Msg | null, ok?: Msg) { if (e) this.fail(e); else if (ok) toast(ok); this.bump(); this.refresh(); return !e }
@@ -197,9 +214,10 @@ export class Game {
       const s = ui.getState(); if (e.target instanceof HTMLInputElement) return; const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) this.redo(); else this.undo(); return } if (e.ctrlKey || e.metaKey || e.altKey) return
       if (k === 'f3') { e.preventDefault(); this.scene.perf.toggle(); ui.setState({ debug: this.scene.perf.on }); return }
       if (s.intro || s.finale || s.menu || s.gate) { if (k === 'escape') ui.setState({ menu: false, finale: false }); return }
+      if (s.atlas) { if (k === 'escape' || k === 'o') this.atlas(false); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
       if (k === 'escape') { if (s.adding) ui.setState({ adding: false }); else this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
-      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') this.hill(); else if (k === 'p' && this.sim.order >= OPEN_MT) this.zoneMap(); else if (k === 'n' && this.sim.order >= OPEN_WILD) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
+      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.order >= OPEN_MT) this.zoneMap(); else if (k === 'n' && this.sim.order >= OPEN_WILD && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })
   }
