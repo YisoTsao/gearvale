@@ -147,14 +147,28 @@ def loco(i): # 0 車頭、1 貨車、2 客車，朝 +X
     return b.mesh('lc')
 def ship(i): # 朝 +X 的貨船
     b=B(); b.box(-.05,0,0,1.3,.5,.2,'navy' if i else 'red',.08,taper=1.1); b.X=T4((.62,0,0))@Matrix.Rotation(PI/4,4,'Z'); b.box(0,0,0,.36,.36,.2,'navy' if i else 'red',.05,taper=1.1); b.X=Matrix(); b.box(-.03,0,.19,1.34,.5,.04,'wood',.01); b.box(-.5,0,.22,.32,.36,.26,'white',.02); b.box(-.5,0,.48,.38,.42,.04,'roofT' if i else 'teal',.01); [b.box(-.5+q,-.185,.3,.09,.015,.11,'glassW',.003) for q in(-.08,.08)]; b.box(-.335,0,.3,.015,.22,.12,'glassW',.003); b.cyl(-.58,0,.5,.06,.2,'must',seg=14); b.cyl(-.58,0,.66,.062,.05,'dark',seg=14,bev=0); [b.box(-.1+.27*k,q,.22,.24,.2,.18,('must','red','teal','blue','white','must')[k*2+(q>0)],.012) for k in range(3) for q in(-.11,.11)]; b.box(.03,0,.4,.24,.2,.17,'blue',.012); flag(b,.62,0,.2,.35,'red'); return b.mesh('sh')
+def coach(): # 長途貨運站：雨棚、裝卸台、貨車、城際路牌
+    b=B(); base(b,3,'concD','tar'); [b.box(-1.05+.42*i,-.95,.12,.24,.05,.006,'white',0) for i in range(6)]; walls(b,-.35,.75,.1,1.9,1.05,.8,'wB'); [(b.box(-.35+q,.22,.24,.5,.05,.5,'white',.012),b.box(-.35+q,.2,.24,.42,.04,.44,'must' if q else 'teal',.01)) for q in(-.6,0,.6)]; b.box(-.35,.05,.1,1.9,.32,.13,'stoneL',.012); b.prism(-.35,.75,.9,1.9,1.05,.48,'roofT','X',.12)
+    b.box(-.35,-.02,.82,2.1,.62,.05,'must',.012,tilt=('X',.14)); [b.cyl(-.35+q,-.28,.1,.024,.7,'white',seg=8,bev=0) for q in(-.95,0,.95)]; win(b,.6,.75,.34,'x',.3,.3,'glassW','roofT')
+    x,y=1.08,.95; b.box(x,y,.1,.5,.5,1.15,'wA',.02); [b.box(x+u*.25,y+v*.25,.1,.06,.06,1.15,'white',.01) for u,v in((-1,-1),(1,-1),(1,1))]; win(b,x,y-.25,.8,'y',.2,.24); win(b,x+.25,y,.8,'x',.2,.24); b.cyl(x,y,1.25,.44,.42,'roofT',r2=.03,seg=4,rot=PI/4,bev=.012); b.sph(x,y,1.7,.045,'must')
+    x,y=1.2,-.35; b.cyl(x,y,.1,.03,1.25,'white',seg=8,bev=0); [(b.box(x-.02,y-.04,.98-.22*i,.5,.04,.17,m,.01),b.box(x-.02,y-.065,1.05-.22*i,.32,.01,.035,'white',0)) for i,m in enumerate(('teal','navy','must'))]
+    for q,m,f in((-.75,'red',0),(.2,'blue',0)): b.X=T4((q,-.95+f,.09))@Matrix.Rotation(PI if m=='blue' else 0,4,'Z'); b.box(-.02,0,.08,.98,.36,.06,'dark',.015); b.box(.34,0,.14,.28,.38,.34,m,.05); b.box(.44,0,.32,.05,.28,.12,'glassW',.01); b.box(-.18,0,.16,.62,.4,.38,'white',.02); b.box(-.18,-.205,.28,.4,.012,.12,m,.003); [b.cyl(u,t*.19,.08,.09,.06,'dark','Y',seg=14) for u in(-.32,.3) for t in(-1,1)]; b.X=Matrix()
+    [crate(b,-1.1+.24*i,.02,.18,.23) for i in range(3)]; barrel(b,.35,.0); return b.mesh('ch')
 go.hide_render=False
-for f,n,H in((farm,3,1.8),(inn,2,2.5),(lab,2,2.1),(park,2,1.4),(market,3,2.4),(power,3,2.9),(mill,2,2.0),(ware,3,2.2),(tower,2,4.0),(dome,3,2.4),(harbor,3,2.3),(train_st,3,3.1),(airfield,4,2.8)):
+for f,n,H in((coach,3,2.0),(farm,3,1.8),(inn,2,2.5),(lab,2,2.1),(park,2,1.4),(market,3,2.4),(power,3,2.9),(mill,2,2.0),(ware,3,2.2),(tower,2,4.0),(dome,3,2.4),(harbor,3,2.3),(train_st,3,3.1),(airfield,4,2.8)):
     k={'train_st':'rail','airfield':'air'}.get(f.__name__,f.__name__)
     if k.startswith(ARG): ms(f(),k,n,H)
 for s in range(3):
     if f'wonder_{s}'.startswith(ARG): ms(wonder(s),f'wonder_{s}',4,(1.2,2.9,4.8)[s])
 for k in('res','com','ind','agr','log','tou','tec'):
     if f'zd_{k}'.startswith(ARG): ms(deco(k),f'zd_{k}',.9,1.2)
+def cactus(s): # 仙人掌：主幹、手臂、小花
+    r=random.Random(s); b=B(); H_=(.95,.7,.5)[s]; b.cyl(0,0,0,.13,H_,'cactus',r2=.12,seg=12,bev=.03); b.sph(0,0,H_,.125,'cactus',(1,1,.9)); [b.cyl(.12*math.cos(a),.12*math.sin(a),.03,.008,H_-.05,'cactusL',seg=5,bev=0) for a in [i*PI/4 for i in range(8)]]
+    for sx,z,h in((1,.38,.34),(-1,.26,.3))[:2 if s<2 else 0]: b.tube([(0,0,z*H_/.9),(sx*.2,0,z*H_/.9),(sx*.27,0,z*H_/.9+.08),(sx*.27,0,z*H_/.9+h*H_)],.07,'cactus',10); b.sph(sx*.27,0,z*H_/.9+h*H_,.07,'cactus')
+    b.sph(0,0,H_+.11,.06,'pink'); s==2 and [b.sph(.24*math.cos(a),.24*math.sin(a),.09,.12,'cactus',(1,1,.9)) for a in(.3,2.2,4.4)]; [b.sph(r.uniform(-.35,.35),r.uniform(-.35,.35),.02,.05,'rockL' if 'rockL' in MATS else 'stoneL',ico=1,jit=.1,seed=i) for i in range(3)]; return b.mesh('ca')
+if 'cactus'.startswith(ARG) or not ARG:
+    'cactus' in MATS or M('cactus','#4E9A5B',.7,noise=.05); 'cactusL' in MATS or M('cactusL','#7CC07A',.7)
+    for s in range(3): ms(cactus(s),f'cactus_{s}',.8,1.2)
 def turn4(me,name,w,h,up=.3):
     for d in range(4): go.hide_render=False; shot([put(me,0,0,0,d*PI/2)],f'{name}_{d}',w,h,.12,up)
 if 'plane'.startswith(ARG[:5]) or not ARG:

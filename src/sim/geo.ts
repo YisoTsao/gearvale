@@ -5,6 +5,12 @@ const mix = (a: number, b: number, t: number) => a + (b - a) * t, sm = (t: numbe
 /** 平滑雜訊，0..1 */
 export function noise(x: number, y: number, s: number): number { const i = Math.floor(x), j = Math.floor(y), u = sm(x - i), v = sm(y - j); return mix(mix(hash(i, j, s), hash(i + 1, j, s), u), mix(hash(i, j + 1, s), hash(i + 1, j + 1, s), u), v) }
 const fbm = (x: number, y: number, s: number) => noise(x, y, s) * 0.55 + noise(x * 2.1, y * 2.1, s + 1) * 0.3 + noise(x * 4.3, y * 4.3, s + 2) * 0.15
+/** 地貌：各種資源出現的機率（鐵、沃土、銅，剩下的是空地），和起點旁邊一定會有的四處資源 */
+export type Bio = 'green' | 'autumn' | 'desert' | 'snow'
+export const BIOS: Record<Bio, { mix: [number, number, number]; near: [1 | 2 | 3, 1 | 2 | 3, 1 | 2 | 3, 1 | 2 | 3]; wood: number }> = {
+  green: { mix: [0.3, 0.25, 0.2], near: [1, 2, 3, 2], wood: 1 }, autumn: { mix: [0.45, 0.15, 0.1], near: [1, 2, 1, 1], wood: 1.3 },
+  desert: { mix: [0.2, 0, 0.45], near: [3, 1, 3, 1], wood: 0.25 }, snow: { mix: [0.45, 0, 0.3], near: [1, 3, 1, 3], wood: 0.8 },
+}
 /** 每個區塊的礦脈或沃土。1 鐵、2 沃土、3 銅 */
 export interface Vein { x: number; y: number; r: number; k: 1 | 2 | 3 }
 /** 一個位置的地形值：water、soil 大於 0 就是；wood 0..1 是樹林密度 */
@@ -16,7 +22,7 @@ export class Geo {
   /** 廣場和橋：固定可以走的格子 */ readonly paths: number[] = []
   /** x 方向從第幾個區塊開始；有手繪底圖的從 0（過橋），其他城市從 -2（包含起始區） */
   readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number
-  constructor(readonly seed = 7, readonly home = true, readonly size = 8) {
+  constructor(readonly seed = 7, readonly home = true, readonly size = 8, readonly bio: Bio = 'green') {
     this.x0 = home ? 0 : -2; this.x1 = (home ? 0 : -2) + size - 1; this.y0 = -(size >> 1); this.y1 = this.y0 + size - 1; this.soil = home ? SOIL.slice() : new Uint8Array(AREA); this.fix = FIX.slice()
     if (home) { for (let y = 0; y < N; y++) for (let x = MT.x0; x < N; x++) if (inHome(x, y)) this.kind[idx(x, y)] = 1; for (let x = BRIDGE.x0; x <= BRIDGE.x1; x++) { this.kind[idx(x, BRIDGE.y)] = 1; this.fix[idx(x, BRIDGE.y)] = 3; this.paths.push(idx(x, BRIDGE.y)) } }
     for (let y = PLAZA.y0; y <= PLAZA.y1; y++) for (let x = PLAZA.x0; x <= PLAZA.x1; x++) if (this.fix[idx(x, y)] === 1) this.paths.push(idx(x, y))
@@ -33,7 +39,7 @@ export class Geo {
   }
   /** 每個區塊最多一處資源。緊鄰起點的三塊一定有鐵、沃土、銅 */
   vein(cx: number, cy: number): Vein | null {
-    const h = (n: number) => hash(cx, cy, this.seed * 31 + n), ax = this.home ? cx : cx + 2; if (!this.has(cx, cy)) return null; const near = ax === 0 && cy === 0 ? 1 : ax === 1 && cy === 0 ? 2 : ax === 0 && cy === 1 ? 3 : ax === 0 && cy === -1 ? 2 : 0, k = near || (h(1) < 0.3 ? 1 : h(1) < 0.55 ? 2 : h(1) < 0.75 ? 3 : 0); if (!k) return null
+    const h = (n: number) => hash(cx, cy, this.seed * 31 + n), ax = this.home ? cx : cx + 2; if (!this.has(cx, cy)) return null; const B = BIOS[this.bio], [m1, m2, m3] = B.mix, near = ax === 0 && cy === 0 ? B.near[0] : ax === 1 && cy === 0 ? B.near[1] : ax === 0 && cy === 1 ? B.near[2] : ax === 0 && cy === -1 ? B.near[3] : 0, k = near || (h(1) < m1 ? 1 : h(1) < m1 + m2 ? 2 : h(1) < m1 + m2 + m3 ? 3 : 0); if (!k) return null
     const start = !this.home && ax === 0 && cy === 0; return { x: WX + cx * CH + (start ? 22 : 8 + h(2) * 16), y: WY + cy * CH + (start ? 5 : near ? 22 - h(3) * 3 : 8 + h(3) * 16), r: 4.2 + h(4) * 1.8, k: k as 1 | 2 | 3 }
   }
   /** 連續的地形值，畫面的著色器和格子的判斷用同一組數字，邊界才會一致 */
@@ -43,7 +49,7 @@ export class Geo {
     // 蜿蜒的河：雜訊的等高線；湖：低窪處。入口和礦脈附近一定是陸地
     const n = fbm(x / 74, y / 74, s), lake = fbm(x / 38, y / 38, s + 40), river = 0.018 - Math.abs(n - 0.5) , pond = 0.27 - lake
     const gate = Math.max(1 - Math.hypot((x - ax - 12) / 30, (y - 20) / 22), this.home && Math.abs(y - 19.5) < 3 && x < WX + 20 ? 1 : 0, soil + 0.45), water = Math.max(river * 9, pond * 4) - Math.max(0, gate) * 1.4
-    const w = fbm(x / 22, y / 22, s + 70), wood = Math.max(0, Math.min(1, (w - 0.46) * 5)) * (soil > -0.3 ? 0 : 1) * (gate > 0.2 ? 0.25 : 1)
+    const w = fbm(x / 22, y / 22, s + 70), wood = Math.max(0, Math.min(1, (w - 0.46) * 5)) * (soil > -0.3 ? 0 : 1) * (gate > 0.2 ? 0.25 : 1) * BIOS[this.bio].wood
     return { water: Math.max(-1, Math.min(1, water)), soil: water > 0 ? -1 : Math.max(-1, soil), k, wood }
   }
   /** 一個區塊的樹、礦石和膠樹苗。位置固定，要看的時候才算 */

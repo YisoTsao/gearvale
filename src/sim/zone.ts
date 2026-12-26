@@ -17,6 +17,8 @@ export const policiesOf = (u: Use) => POLICIES.filter((p) => !p.uses.length || p
 export const NAMES = 6
 /** 同區合併配送：一趟多載幾個。有分區就有的生產加成、地標再加的倍率 */
 export const SHARE = 2, ZONE_PROD = 1.1, MARK_PROD = 1.15, ZONE_PACE = 1.05, MARK_PACE = 1.1, MARK_VAN = 1.2
+/** 城市專精：最大的那一種分區再乘上這個倍率 */
+export const FOCUS = 1.1
 /** 隔幾格以內算同一區 */
 export const REACH = 4
 export interface Zone { id: number; use: Use; /** 空字串是用名稱庫的名字 */ name: string; policy: PolicyId; ids: number[]; /** 地標的編號，0 是還沒有 */ mark: number }

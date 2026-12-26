@@ -5,7 +5,7 @@ export type Craft = 'mine' | 'rubber' | 'smelt' | 'tube' | 'gear' | 'tire' | 'bi
 /** 分區地標：每個分區一座 */
 export type Mark = 'park' | 'market' | 'power' | 'mill' | 'ware' | 'tower' | 'dome'
 /** 城際港站 */
-export type Port = 'harbor' | 'rail' | 'air'
+export type Port = 'coach' | 'harbor' | 'rail' | 'air'
 export type Kind = Craft | Mark | Port | 'house' | 'hall' | 'station' | 'depot' | 'wonder'
 /** 建築的用途，決定它算哪一種分區：住宅、商業、工業、農業、物流、觀光、科技 */
 export type Use = 'res' | 'com' | 'ind' | 'agr' | 'log' | 'tou' | 'tec'
@@ -37,6 +37,7 @@ export const DEFS: Record<Kind, Def> = {
   ware: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.2, cost: { ingot: 24, tube: 20 } },
   tower: { size: 2, in: [], out: null, rate: 0, use: 'tou', solo: true, top: 4, cost: { ingot: 20, tube: 20 } },
   dome: { size: 3, in: [], out: null, rate: 0, use: 'tec', solo: true, top: 2.4, cost: { ingot: 30, tube: 24 } },
+  coach: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2, cost: { ingot: 14, tube: 12 } },
   harbor: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.3, cost: { ingot: 20, tube: 16 } },
   rail: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 3.1, cost: { ingot: 30, tube: 30 } },
   air: { size: 4, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.8, cost: { ingot: 40, tube: 40 } },
@@ -72,8 +73,8 @@ export const upper = (base: Kind): Craft[] => (base === 'mine' || base === 'rubb
 export const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]
 
 export const MARKS = USE_IDS.map((u) => USES[u].mark)
-export const PORTS: readonly Port[] = ['harbor', 'rail', 'air']
+export const PORTS: readonly Port[] = ['coach', 'harbor', 'rail', 'air']
 export const isMark = (k: Kind): k is Mark => (MARKS as Kind[]).includes(k)
 export const isPort = (k: Kind): k is Port => (PORTS as readonly Kind[]).includes(k)
 /** 過橋之後才有的工坊 */
-export const LATE: readonly Kind[] = ['farm', 'inn', 'lab', 'depot']
+export const LATE: readonly Kind[] = ['farm', 'inn', 'lab', 'depot', 'coach', 'harbor', 'rail', 'air', 'wonder']
