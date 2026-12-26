@@ -61,3 +61,4 @@ body{font-size:14px}.tl{left:8px;top:8px;gap:6px;max-width:calc(100vw - 268px)}.
 .stock span span{display:inline}
 @media(max-height:560px){.banner{padding:5px 14px}.banner p em{display:inline;margin-right:6px}.banner b{font-size:16px}}
 @media(max-width:560px){body:has(.insp) .banner{bottom:auto;top:176px}}
+.dbg{position:fixed;left:14px;bottom:14px;z-index:5;margin:0;padding:10px 12px;border-radius:10px;background:#12282ae6;color:#d9f2e4;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;pointer-events:none}

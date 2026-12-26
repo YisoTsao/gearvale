@@ -109,7 +109,7 @@ def rail(b,W,H,z,d=.3,m='dark'):
     b.box(0,-H-d/2,z-.02,W,d,.05,'white',.012); b.box(0,-H-d+.02,z+.25,W,.03,.03,m,.005); k=int(W/.09); [b.box((i+.5)/k*W-W/2,-H-d+.02,z+.02,.016,.016,.24,m,.002) for i in range(k)]; [b.box(v*W/2,-H-d/2,z+.25,.03,d,.03,m,.005) for v in(-1,1)]; [b.box(v*W*.4,-H-.1,z-.12,.05,.2,.12,'white',.01) for v in(-1,1)]
 def barrel(b,x,y,s=1): b.cyl(x,y,.1,.095*s,.2*s,'timber',seg=14); [b.cyl(x,y,.1+q*s,.1*s,.02*s,'steelD',seg=14,bev=0) for q in(.04,.14)]
 def crate(b,x,y,s=.2,z=.1): b.box(x,y,z,s,s,s,'wood',.01); [b.box(x,y-s/2-.005,z+q*s,s+.02,.02,s*.16,'timber',.004) for q in(.02,.82)]; [b.box(x+s/2+.005,y,z+q*s,.02,s+.02,s*.16,'timber',.004) for q in(.02,.82)]
-def fine(n,k,gnd):
+def fine(n,k,gnd,dr=True): # dr=False：正面不開門，給轉向後的背面用
     b=B(); w=n-.16; z=.1 if gnd else 0; W=w+(0 if gnd else .05); H=W/2; hs=k[0]=='h'; F=FH; wm=WALL[k]
     if gnd: plinth(b,n,w)
     b.box(0,0,z,W,W,F,wm,.03)
@@ -147,7 +147,7 @@ def fine(n,k,gnd):
     for i in range(m):
         t=(i+.5)/m*W-H
         if gnd and hs:
-            if i==(int(k[1])%2): door(b,t,H,('teal','red','roofB','mustD')[int(k[1])],porch=('roofT','roofB','roofY','roofG')[int(k[1])]); lampw(b,t+(.38 if i==0 else -.38),-H,.72)
+            if dr and i==(int(k[1])%2): door(b,t,H,('teal','red','roofB','mustD')[int(k[1])],porch=('roofT','roofB','roofY','roofG')[int(k[1])]); lampw(b,t+(.38 if i==0 else -.38),-H,.72)
             else: win(b,t,-H,z+.27,'y',.32,.4,'glassW',SHUT[k]); flowers(b,t,-H-.13,z+.17,.5)
         elif gnd: # 店面櫥窗
             if i==(m//2 if n==3 else 0): door(b,t,H,dict(gear='mustD',tire='roofP',bike='red')[k],.42)
@@ -212,7 +212,7 @@ def fineroof(n,k):
     elif k in('h1','h2x'):
         h=w*.46; hip(b,0,w,h,'roofB'); chim(b,-.42,.3,.15,h*1.1); dorm(b,.12,-w*.36,.12,.44,'roofB')
     elif k=='h2':
-        h=w*.52; b.prism(0,0,0,w,w,h,'roofY','Y',.14); b.box(0,-w/2+.05,0,w*.62,.1,h*.4,'wC',.01); b.prism(0,-w/2+.05,0,w*.96,.1,h*.94,'wC','Y',0); win(b,0,-w/2-.01,h*.16,'y',.26,.3,'glassW','mustD'); flowers(b,0,-w/2-.12,h*.08,.4); [b.box(v*w*.18,-w/2-.02,.02,.05,.04,h*.5,'timber',.005) for v in(-1,1)]; chim(b,.42,.35,h*.3,h*.85); b.cyl(w*.36,-w*.1,h*.35,.07,.1,'steel',seg=10) if 0 else None
+        h=w*.52; b.prism(0,0,0,w,w,h,'roofY','Y',.14); b.box(0,-w/2+.05,0,w*.62,.1,h*.4,'wC',.01); b.prism(0,-w/2+.05,0,w*.96,.1,h*.94,'wC','Y',0); win(b,0,-w/2-.01,h*.16,'y',.26,.3,'glassW','mustD'); flowers(b,0,-w/2-.12,h*.08,.4); [b.box(v*w*.18,-w/2-.02,.02,.05,.04,h*.5,'timber',.005) for v in(-1,1)]; b.prism(0,w/2-.05,0,w*.96,.1,h*.94,'wC','Y',0); chim(b,.42,.35,h*.3,h*.85); b.cyl(w*.36,-w*.1,h*.35,.07,.1,'steel',seg=10) if 0 else None
     elif k=='h3':
         h=.62; b.box(0,0,0,w+.16,w+.16,.05,'white',.01)
         for i in range(6): q=w+.1-.62*(i/6)**.8*.62; b.box(0,0,.04+i*h/6,q,q,h/6+.03,'roofG',.015,taper=.97)
@@ -225,7 +225,8 @@ def fineroof(n,k):
         if k=='bike': [dorm(b,t*.78,-w*.32,h*.2,.52,'roofT','wA') for t in(-1,1)]; b.box(0,-w*.36,h*.2,.8,.3,.72,'wA',.02); b.prism(0,-w*.3,h*.2+.72,.8,.5,.34,'roofT','Y',.08); wheel(b,0,-w*.36-.2,h*.2+.4,.27,'Y','dark','red'); b.cyl(0,-w*.36-.15,h*.2+.4,.31,.02,'must','Y',bev=0) if 0 else None; [b.cyl(v*w*.46,0,h+.02,.015,.45,'white',seg=6,bev=0) for v in(-1,1)]; [b.box(v*w*.46+.13,0,h+.3,.24,.02,.15,('must','teal')[v>0],.004) for v in(-1,1)]
         if k=='gear': b.box(.3,-.12,h*.55,.56,.56,.72,'white',.02); cornice(b,.56,h*.55+.72,'white','timber'); b.cyl(.3,-.12,h*.55+.78,.5,.52,'roofY',r2=.03,seg=4,rot=PI/4,bev=0); b.sph(.3,-.12,h*.55+1.34,.05,'copper'); b.gear(.3,-.44,h*.55+.38,.25,.06,'copper','Y',12,hole='white'); b.gear(.62,-.12,h*.55+.38,.25,.06,'copper','X',12,hole='white'); dorm(b,-.42,-w*.33,h*.18,.4,'roofY','wY')
         if k=='tire': dorm(b,-.35,-w*.33,h*.18,.44,'roofP','wP'); [b.torus(.42,-.36,h*.55+.13*j,.23,.08,'rubber') for j in(0,1,2)]; b.box(.42,-.36,h*.3,.5,.5,.25,'white',.02)
-        if k=='h0': dorm(b,.3,-w*.33,h*.18,.46,'roofT','wA')
+        if k=='h0': # 背面的山牆只有轉向後看得到
+            b.prism(-w/2+.02,0,0,.06,w*.98,h*.96,wm,'X',0); [beam(b,(-w/2-.03,v*w*.3,.02),(-w/2-.03,0,h*.72),.06) for v in(-1,1)]; dorm(b,.3,-w*.33,h*.18,.46,'roofT','wA')
     return b.mesh('r')
 def roof(n,k):
     if k not in('wire','cabin'): return fineroof(n,k)
