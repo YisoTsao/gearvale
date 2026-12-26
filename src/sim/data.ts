@@ -1,23 +1,49 @@
 /** 物品與工坊資料。速度單位：每層樓每分鐘 */
-export const ITEMS = ['ore', 'ingot', 'tube', 'gear', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin'] as const
+export const ITEMS = ['ore', 'ingot', 'tube', 'gear', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'food', 'post', 'chip'] as const
 export type Item = (typeof ITEMS)[number]
-export type Craft = 'mine' | 'rubber' | 'smelt' | 'tube' | 'gear' | 'tire' | 'bike' | 'copper' | 'wire' | 'cabin'
-export type Kind = Craft | 'house' | 'hall' | 'station' | 'depot'
-export interface Def { size: number; in: [Item, number][]; out: Item | null; rate: number; soil?: 1 | 2 | 3 }
+export type Craft = 'mine' | 'rubber' | 'smelt' | 'tube' | 'gear' | 'tire' | 'bike' | 'copper' | 'wire' | 'cabin' | 'farm' | 'inn' | 'lab'
+/** 分區地標：每個分區一座 */
+export type Mark = 'park' | 'market' | 'power' | 'mill' | 'ware' | 'tower' | 'dome'
+/** 城際港站 */
+export type Port = 'harbor' | 'rail' | 'air'
+export type Kind = Craft | Mark | Port | 'house' | 'hall' | 'station' | 'depot' | 'wonder'
+/** 建築的用途，決定它算哪一種分區：住宅、商業、工業、農業、物流、觀光、科技 */
+export type Use = 'res' | 'com' | 'ind' | 'agr' | 'log' | 'tou' | 'tec'
+/** need：幾棟才成為分區。mark：這種分區的地標。color：範圍的顏色 */
+export const USES: Record<Use, { need: number; mark: Mark; color: number }> = {
+  res: { need: 8, mark: 'park', color: 0x4f7fa8 }, com: { need: 6, mark: 'market', color: 0xdb4f3f }, ind: { need: 8, mark: 'power', color: 0xb9603f }, agr: { need: 5, mark: 'mill', color: 0x5e9e45 },
+  log: { need: 3, mark: 'ware', color: 0xc98424 }, tou: { need: 4, mark: 'tower', color: 0xd77a93 }, tec: { need: 4, mark: 'dome', color: 0x2f7168 },
+}
+export const USE_IDS = Object.keys(USES) as Use[]
+export interface Def { size: number; in: [Item, number][]; out: Item | null; rate: number; soil?: 1 | 2 | 3; use?: Use; /** 造價；沒寫就是免費 */ cost?: { ingot?: number; tube?: number }; /** 只有一張圖，不能加高、不和別棟融合 */ solo?: boolean; /** 圖有多高（樓層高度的單位之外，直接用格） */ top?: number }
 export const DEFS: Record<Kind, Def> = {
-  mine: { size: 3, in: [], out: 'ore', rate: 20, soil: 1 },
-  rubber: { size: 3, in: [], out: 'rubber', rate: 20, soil: 2 },
-  smelt: { size: 3, in: [['ore', 1]], out: 'ingot', rate: 30 },
-  tube: { size: 2, in: [['ingot', 1]], out: 'tube', rate: 30 },
-  gear: { size: 2, in: [['ingot', 2]], out: 'gear', rate: 15 },
-  tire: { size: 2, in: [['rubber', 1]], out: 'tire', rate: 20 },
-  bike: { size: 3, in: [['tube', 2], ['gear', 1], ['tire', 2]], out: 'bike', rate: 5 },
-  copper: { size: 3, in: [], out: 'copper', rate: 20, soil: 3 },
-  wire: { size: 2, in: [['copper', 2]], out: 'wire', rate: 12 },
-  cabin: { size: 3, in: [['wire', 2], ['tube', 2], ['gear', 1]], out: 'cabin', rate: 4 },
-  station: { size: 3, in: [], out: null, rate: 0 },
-  depot: { size: 3, in: [], out: null, rate: 0 },
-  house: { size: 2, in: [], out: null, rate: 0 },
+  mine: { size: 3, in: [], out: 'ore', rate: 20, soil: 1, use: 'ind' },
+  rubber: { size: 3, in: [], out: 'rubber', rate: 20, soil: 2, use: 'agr' },
+  smelt: { size: 3, in: [['ore', 1]], out: 'ingot', rate: 30, use: 'ind' },
+  tube: { size: 2, in: [['ingot', 1]], out: 'tube', rate: 30, use: 'ind' },
+  gear: { size: 2, in: [['ingot', 2]], out: 'gear', rate: 15, use: 'ind' },
+  tire: { size: 2, in: [['rubber', 1]], out: 'tire', rate: 20, use: 'com' },
+  bike: { size: 3, in: [['tube', 2], ['gear', 1], ['tire', 2]], out: 'bike', rate: 5, use: 'com' },
+  copper: { size: 3, in: [], out: 'copper', rate: 20, soil: 3, use: 'ind' },
+  wire: { size: 2, in: [['copper', 2]], out: 'wire', rate: 12, use: 'ind' },
+  cabin: { size: 3, in: [['wire', 2], ['tube', 2], ['gear', 1]], out: 'cabin', rate: 4, use: 'ind' },
+  farm: { size: 3, in: [], out: 'food', rate: 16, soil: 2, use: 'agr', solo: true, top: 1.9 },
+  inn: { size: 2, in: [['food', 2]], out: 'post', rate: 8, use: 'tou', solo: true, top: 2.5 },
+  lab: { size: 2, in: [['wire', 1], ['gear', 1]], out: 'chip', rate: 6, use: 'tec', solo: true, top: 2.1 },
+  park: { size: 2, in: [], out: null, rate: 0, use: 'res', solo: true, top: 1.4, cost: { ingot: 16, tube: 8 } },
+  market: { size: 3, in: [], out: null, rate: 0, use: 'com', solo: true, top: 2.4, cost: { ingot: 24, tube: 16 } },
+  power: { size: 3, in: [], out: null, rate: 0, use: 'ind', solo: true, top: 2.9, cost: { ingot: 24, tube: 24 } },
+  mill: { size: 2, in: [], out: null, rate: 0, use: 'agr', solo: true, top: 2, cost: { ingot: 16, tube: 12 } },
+  ware: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.2, cost: { ingot: 24, tube: 20 } },
+  tower: { size: 2, in: [], out: null, rate: 0, use: 'tou', solo: true, top: 4, cost: { ingot: 20, tube: 20 } },
+  dome: { size: 3, in: [], out: null, rate: 0, use: 'tec', solo: true, top: 2.4, cost: { ingot: 30, tube: 24 } },
+  harbor: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.3, cost: { ingot: 20, tube: 16 } },
+  rail: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 3.1, cost: { ingot: 30, tube: 30 } },
+  air: { size: 4, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.8, cost: { ingot: 40, tube: 40 } },
+  wonder: { size: 4, in: [], out: null, rate: 0, solo: true, top: 4.8, cost: { ingot: 40, tube: 40 } },
+  station: { size: 3, in: [], out: null, rate: 0, use: 'log' },
+  depot: { size: 3, in: [], out: null, rate: 0, use: 'log', solo: true, top: 2.7, cost: { tube: 10 } },
+  house: { size: 2, in: [], out: null, rate: 0, use: 'res' },
   hall: { size: 4, in: [], out: null, rate: 0 },
 }
 export const TPS = 20
@@ -44,3 +70,10 @@ export const RIDE = 3.8
 /** 一樓是 base 時，樓上可以放哪些工坊。大機器放不進小工坊；礦場和膠園只能往上加自己 */
 export const upper = (base: Kind): Craft[] => (base === 'mine' || base === 'rubber' || base === 'copper' ? [base] : base === 'smelt' || base === 'bike' || base === 'cabin' ? ['smelt', 'tube', 'gear', 'tire', 'bike', 'wire', 'cabin'] : base === 'tube' || base === 'gear' || base === 'tire' || base === 'wire' ? ['tube', 'gear', 'tire', 'wire'] : [])
 export const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1]
+
+export const MARKS = USE_IDS.map((u) => USES[u].mark)
+export const PORTS: readonly Port[] = ['harbor', 'rail', 'air']
+export const isMark = (k: Kind): k is Mark => (MARKS as Kind[]).includes(k)
+export const isPort = (k: Kind): k is Port => (PORTS as readonly Kind[]).includes(k)
+/** 過橋之後才有的工坊 */
+export const LATE: readonly Kind[] = ['farm', 'inn', 'lab', 'depot']

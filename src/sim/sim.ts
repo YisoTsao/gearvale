@@ -1,8 +1,9 @@
-import { CAB, CABLE, DEFS, DEPOT_TUBES, DOCK, VANS, VAN_LOAD, FREE_CABS, MAXS, MAX_CABS, POWER, STATION_TUBES, DX, DY, FLOOR_TUBES, HOUSE_INGOTS, ITEMS, LOAD, LOAD_SEC, MAXF, RIDE, TPS, WALK, upper, type Craft, type Item, type Kind } from './data'
+import { CAB, CABLE, DEFS, DOCK, VANS, VAN_LOAD, FREE_CABS, MAXS, MAX_CABS, POWER, STATION_TUBES, DX, DY, FLOOR_TUBES, HOUSE_INGOTS, ITEMS, LOAD, LOAD_SEC, MAXF, RIDE, TPS, WALK, upper, isMark, isPort, LATE, type Use, type Craft, type Item, type Kind } from './data'
 import { AREA, BRIDGE, CH, CN, CW, HALL, N, ck, ckAt, ckx, cky, idx, inMt, side, xOf, yOf } from './map'
 import { Geo } from './geo'
 import { msg, type Msg } from '../i18n'
-import { Clusters, describe, doors, flood, type Cluster, type Door, type Land, type Lot } from './cluster'
+import { MARK_PACE, MARK_PROD, MARK_VAN, REACH, SHARE, ZONE_PACE, ZONE_PROD, findZones, gapOf, policyOf, type PolicyId, type SavedZone, type Zone } from './zone'
+import { Clusters, describe, doors, flood, portion, type Cluster, type Door, type Land, type Lot } from './cluster'
 import { MERGES } from './merge'
 import { combos, fits, fuseOf, type FuseId, type FuseRecipe } from './fuse'
 import { OPEN_MT, OPEN_WILD, ORDERS, POWERED } from './orders'
@@ -21,21 +22,22 @@ export interface Line { a: number; b: number; len: number; cabs: Cab[] }
 export type CState = 'idle' | 'src' | 'load' | 'dst' | 'unload' | 'home' | 'board' | 'ride'
 /** post：派駐的對岸纜車站，0 是住家這一岸；board 在站裡等車廂，ride 在車廂上 */
 export interface Carrier { id: number; home: number; post: number; bike: boolean; a: number; b: number; p: number; d: number; st: CState; src: number; dst: number; item: Item; n: number; t0n: number; t: number; wait: boolean; v: number; /** 貨運站的貨車：屬於哪一站，0 是送貨員 */ van: number; /** 視野外用：什麼時候走到 */ eta: number }
-export type Ev = { t: 'wall'; a: number; b: number; item: Item } | { t: 'order'; i: number } | { t: 'bike'; c: number } | { t: 'cab'; line: number } | { t: 'got'; item: Item; n: number }
-export interface Save { ver: 1 | 2 | 3 | 4 | 5 | 6; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
+export type Ev = { t: 'wall'; a: number; b: number; item: Item } | { t: 'order'; i: number } | { t: 'bike'; c: number } | { t: 'cab'; line: number } | { t: 'got'; item: Item; n: number } | { t: 'zone'; id: number; up: boolean; use?: Use; name?: string }
+export interface Save { ver: 1 | 2 | 3 | 4 | 5 | 6 | 7; zones?: SavedZone[]; zseq?: number; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
 const FAR = 65535, newWork = (): Work => ({ p: 0, on: false, st: 1, miss: null })
 /** 每層樓的原料存放上限 */
 export const inCap = (k: Craft, q: number) => Math.max(8, Math.ceil(DEFS[k].rate * q * 0.4))
 const outCap = (k: Craft) => Math.max(6, Math.ceil(DEFS[k].rate * 0.7))
 
 /** 目前的存檔版本。改格式時加 1，並在 MIGRATE 補上從前一版轉過來的步驟 */
-export const VER = 6
+export const VER = 7
 const MIGRATE: Record<number, (o: Save) => Save> = {
   1: (o) => ({ ...o, ver: 2, road: o.road.map((q) => ((q / N) | 0) * 74 + (q % N) + 34) }), // 地圖加寬，街道換成新的格子編號
   2: (o) => ({ ...o, ver: 3, set: o.set ?? {} }), // 加入設定（語言、聲音、動態效果）
   3: (o) => ({ ...o, ver: 4, blds: o.blds.map((b) => ({ ...b, rot: 0, solo: false })) }), // 加入朝向與「不融合」；建築群由位置推算，不寫進存檔
   4: (o) => ({ ...o, ver: 5, fuses: [] }), // 加入工坊融合：這是玩家的決定，推算不出來，所以要存
   5: (o) => ({ ...o, ver: 6, road: o.road.map((q) => idx((q % 74) - 34, (q / 74) | 0)), seed: 7, home: true, open: [] }), // 世界變大：街道換成新的格子編號，加入地形種子和開墾過的區塊
+  6: (o) => ({ ...o, ver: 7, zones: [], zseq: 1 }), // 加入分區的名稱與政策
 }
 export function migrate(o: Save): Save { if (!o || typeof o.ver !== 'number') throw new Error('bad save'); let q = o; while (q.ver !== VER) { const f = MIGRATE[q.ver]; if (!f) throw new Error(`save version ${q.ver}`); q = f(q) } return q }
 /** 產線斷在哪裡。road 沒接街道、island 街道沒接到廣場、cut 有上游但送不過來；at 和 to 是要接起來的兩棟 */
@@ -50,7 +52,7 @@ export interface Spot { id: number; x: number; y: number; rot: number; v?: numbe
 export function spin(L: (Spot & { n: number })[], q: number): (Spot & { n: number })[] { const X = Math.min(...L.map((b) => b.x)), Y = Math.min(...L.map((b) => b.y)); let M = L; for (let k = 0; k < (q & 3); k++) M = M.map((b) => ({ ...b, x: -b.y - b.n, y: b.x, rot: (b.rot + 1) & 3 })); const mx = Math.min(...M.map((b) => b.x)), my = Math.min(...M.map((b) => b.y)); return M.map((b) => ({ ...b, x: b.x - mx + X, y: b.y - my + Y })) }
 
 /** 收貨、出貨分開放的轉運點：纜車站和貨運站 */
-export const dock = (b: { kind: Kind }) => b.kind === 'station' || b.kind === 'depot'
+export const dock = (b: { kind: Kind }) => b.kind === 'station' || b.kind === 'depot' || isPort(b.kind)
 /** 超過這個棟數才啟用分區塊的簡化模擬，小鎮的行為完全不變 */
 export const BIG = 320
 const STEP = [1, 640, -1, -640], NONE: readonly never[] = []
@@ -76,14 +78,17 @@ export class Sim {
   // ---------- 建造 ----------
   /** 造價不夠時，回傳缺什麼、現有與需要多少 */
   short(k: Kind | 'floor', n = 1): Msg | null {
-    const it = k === 'house' ? 'ingot' : 'tube', b = k === 'house' ? HOUSE_INGOTS : k === 'station' && this.order >= OPEN_MT ? STATION_TUBES : k === 'depot' ? DEPOT_TUBES : k === 'floor' ? FLOOR_TUBES * n : 0; return this.stock[it] < b ? msg(`e.short.${it}`, { a: this.stock[it], b }) : null
+    const c = k === 'floor' ? { ingot: 0, tube: FLOOR_TUBES * n } : k === 'station' && this.order < OPEN_MT ? { ingot: 0, tube: 0 } : this.cost(k); for (const it of ['ingot', 'tube'] as const) if (this.stock[it] < c[it]) return msg(`e.short.${it}`, { a: this.stock[it], b: c[it] }); return null
   }
+  /** 造價 */
+  cost(k: Kind): { ingot: number; tube: number } { const c = DEFS[k].cost; return { ingot: k === 'house' ? HOUSE_INGOTS : c?.ingot ?? 0, tube: k === 'station' ? STATION_TUBES : c?.tube ?? 0 } }
   canPlace(k: Kind, x: number, y: number): Msg | null { return this.short(k) ?? this.fits(k, x, y) }
   /** 只看地點，不看造價。moving 是正要搬走的建築，不佔纜車站名額 */
   private fits(k: Kind, x: number, y: number, moving: ReadonlySet<number> = new Set()): Msg | null {
     const d = DEFS[k], n = d.size; let soil = 0; for (let j = y; j < y + n; j++) for (let i = x; i < x + n; i++) { const q = idx(i, j); if (!this.geo.inside(i, j)) return i < 0 && i > -10 ? msg('e.valley') : this.geo.wild(i, j) ? msg('e.water') : msg('e.out'); if (this.geo.home && inMt(i, j) && this.order < OPEN_MT) return msg('e.mtLocked'); if (this.shut(i, j)) return msg('e.wild'); const fix = this.geo.fix[q]; if (fix) return msg(fix === 3 ? 'e.road' : 'e.plaza'); if (this.occ[q]) return msg('e.occ'); if (this.road[q]) return msg('e.road'); if (d.soil && this.geo.soil[q] === d.soil) soil++ }
     if (d.soil && soil < 5) return msg(`e.soil${d.soil}`)
-    if (k === 'station') { if (this.order < OPEN_MT) return msg('e.stLocked'); if (this.stations(side(x)).filter((b) => !moving.has(b.id)).length >= MAXS) return msg('e.stMax', { n: MAXS }) } if (k === 'depot' && (this.order < OPEN_WILD || side(x))) return msg('e.depot')
+    if (k === 'station') { if (this.order < OPEN_MT) return msg('e.stLocked'); if (this.stations(side(x)).filter((b) => !moving.has(b.id)).length >= MAXS) return msg('e.stMax', { n: MAXS }) } if (LATE.includes(k) && (this.order < OPEN_WILD || side(x))) return msg('e.depot', { b: `@b.${k}` })
+    if (isMark(k)) { const u = DEFS[k].use!, near = this.zones(true).filter((z) => z.use === u && z.ids.some((i) => { const b = this.blds.get(i); return b && !moving.has(i) && gapOf({ x, y, n }, b) <= REACH })); if (!near.length) return msg('e.mark', { b: `@b.${k}`, z: `@u.${u}`, n: REACH }); if (near.every((z) => z.mark && !moving.has(z.mark))) return msg('e.markOne', { b: `@b.${k}` }) }
     return null
   }
   private add(k: Kind, x: number, y: number, id = this.seq++): Bld {
@@ -99,13 +104,13 @@ export class Sim {
   undo(): Msg | null { return this.replay(this.undoL, this.redoL, 'undo', msg('e.noUndo')) }
   redo(): Msg | null { return this.replay(this.redoL, this.undoL, 'redo', msg('e.noRedo')) }
   place(k: Kind, x: number, y: number, rot = 0): Msg | null {
-    const e = this.canPlace(k, x, y); if (e) return e; if (k === 'house') this.stock.ingot -= HOUSE_INGOTS; if (k === 'station') this.stock.tube -= STATION_TUBES; if (k === 'depot') this.stock.tube -= DEPOT_TUBES
+    const e = this.canPlace(k, x, y); if (e) return e; const f = this.cost(k); this.stock.ingot -= f.ingot; this.stock.tube -= f.tube
     const b = this.add(k, x, y); b.rot = rot & 3; b.v = this.tone([b]) ?? b.v; this.regroup([b.id]); if (k === 'house') { this.spawn(b.id); this.spawn(b.id) } this.wire(); this.push(() => this.take(b.id), () => this.back(b.id)); return null
   }
   /** 新蓋或搬來的建築要跟著誰的顏色：會融合的鄰居裡最早蓋的那一棟 */
   tone(L: Lot[]): number | undefined { const ids = new Set(L.map((b) => b.id)), at = (x: number, y: number) => L.find((q) => x >= q.x && y >= q.y && x < q.x + q.n && y < q.y + q.n)?.id ?? (ids.has(this.land.at(x, y)) ? 0 : this.land.at(x, y)); return L[0] && flood({ at, get: (i) => L.find((q) => q.id === i) ?? this.blds.get(i) }, L[0]).filter((b) => !ids.has(b.id)).sort((a, b) => a.id - b.id)[0]?.v }
   canFloor(b: Bld, k: FloorKind): Msg | null {
-    if (b.kind === 'hall' || dock(b)) return msg('e.noFloor', { b: `@b.${b.kind}` }); if (b.floors.length >= MAXF) return msg('e.maxFloor', { n: MAXF })
+    if (b.kind === 'hall' || dock(b) || DEFS[b.kind].solo) return msg('e.noFloor', { b: `@b.${b.kind}` }); if (b.floors.length >= MAXF) return msg('e.maxFloor', { n: MAXF })
     if (b.kind === 'house' ? k !== 'house' : !upper(b.kind).includes(k as Craft)) return msg('e.noFit', { b: `@b.${b.kind}`, k: `@b.${k}` })
     return this.short('floor')
   }
@@ -135,7 +140,7 @@ export class Sim {
   private fire(c: Carrier) { this.cancel(c); this.alight(c); this.carriers = this.carriers.filter((q) => q !== c) }
   remove(id: number): Msg | null { const e = this.take(id); if (!e) this.push(() => this.back(id), () => this.take(id)); return e }
   /** 造價：拆掉全數退還，放回去再付一次 */
-  private price(b: Bld) { return { tube: (b.floors.length - 1) * FLOOR_TUBES + (b.kind === 'station' ? STATION_TUBES : b.kind === 'depot' ? DEPOT_TUBES : 0), ingot: b.kind === 'house' ? HOUSE_INGOTS : 0 } }
+  private price(b: Bld) { const c = this.cost(b.kind); return { tube: (b.floors.length - 1) * FLOOR_TUBES + c.tube, ingot: c.ingot } }
   /** 拆下來，連同庫存和住戶先收著，復原時原樣放回 */
   private take(id: number): Msg | null {
     const b = this.blds.get(id); if (!b) return msg('e.gone'); if (b.kind === 'hall') return msg('e.hall')
@@ -171,7 +176,7 @@ export class Sim {
   get plants(): Cluster[] { return [...new Set(this.plant.values())] }
   recipe(id: number): FuseRecipe | undefined { const g = this.plant.get(id); return g && fuseOf(g.recipe) }
   /** 這一棟做 it 的速度倍率 */
-  boost(b: Bld, it: Item): number { return this.recipe(b.id)?.speed[it] ?? 1 }
+  boost(b: Bld, it: Item): number { const f = this.recipe(b.id)?.speed[it] ?? 1, z = this.zoneOf.get(b.id); return z ? f * this.zoneProd(z) : f }
   /** 整座工廠都選進去才能升級成更大的配方，一棟不會同時屬於兩座 */
   options(b: Bld): { r: FuseRecipe; ids: number[] }[] { const now = this.plant.get(b.id); return combos(b, this.land, () => true).filter(({ ids, r }) => r.id !== now?.recipe && ids.every((i) => { const g = this.plant.get(i); return !g || (g.ids.length < ids.length && g.ids.every((q) => ids.includes(q))) })) }
   /** 蓋在這裡之後可以做哪一種融合；給放置預覽用 */
@@ -200,7 +205,7 @@ export class Sim {
   /** 蓋在這裡（或搬到這裡）會和誰融合成什麼；沒有鄰居可以融合時是 null */
   preview(L: Lot[]): { c: Cluster; lots: Lot[] } | null {
     const ids = new Set(L.map((q) => q.id)), at = (x: number, y: number) => { for (const q of L) if (x >= q.x && y >= q.y && x < q.x + q.n && y < q.y + q.n) return q.id; const i = this.land.at(x, y); return ids.has(i) ? 0 : i }, get = (id: number): Lot | undefined => L.find((q) => q.id === id) ?? this.blds.get(id)
-    const M = L[0] ? flood({ at, get }, L[0]) : []; return M.length > 1 ? { c: { ...describe(M), v: this.tone(L) ?? L[0]!.v }, lots: M } : null
+    const M = L[0] ? portion(flood({ at, get }, L[0]), { at, get }).find((P) => P.includes(L[0]!)) ?? [] : []; return M.length > 1 ? { c: { ...describe(M), v: this.tone(L) ?? L[0]!.v }, lots: M } : null
   }
   /** 建築群每一扇對外的門；lots 可以傳預覽用的假建築 */
   doors(lots: Lot[]): Door[] { const own = (x: number, y: number) => lots.find((q) => x >= q.x && y >= q.y && x < q.x + q.n && y < q.y + q.n)?.id; return doors(lots, { at: (x, y) => own(x, y) ?? this.land.at(x, y), get: this.land.get }, (x, y) => this.geo.inside(x, y) && this.walk(idx(x, y)) && own(x, y) === undefined) }
@@ -272,14 +277,14 @@ export class Sim {
   /** 單獨看一棟；建築很多時只查看得到的 */
   trouble(b: Bld): Issue | null { return this.once(`t${b.id}`, () => this.issue(b)) }
   private issue(b: Bld): Issue | null {
-    if (b.kind === 'hall' || dock(b)) return null; const all = this.big ? this.around(b.x, b.y, 2) : [...this.blds.values()], road = this.access(b).length > 0
+    if (b.kind === 'hall' || dock(b) || (b.kind !== 'house' && !DEFS[b.kind].out)) return null; const all = this.big ? this.around(b.x, b.y, 2) : [...this.blds.values()], road = this.access(b).length > 0
     // 送貨員走得到的街道才有用：把沒接上的那一棟，接到另一棟旁邊通往廣場的街道；兩棟都沒接上就先接到鎮公所
     const c = (q: Bld) => idx(q.x + (q.n >> 1), q.y + (q.n >> 1)), net = (q: Bld) => { const H = new Set(this.access(this.hall).map((i) => this.net(i))); return this.access(q).filter((i) => H.has(this.net(i))) }, dry = (p: number[] | null) => (p ?? []).filter((i) => !this.walk(i))
     const gap = (a: Bld, t: Bld): number[] => { if (side(a.x) !== side(t.x)) return []; if (side(a.x)) return dry(this.plan(c(a), c(t))); const A = net(a), T = net(t), [from, to] = T.length ? [a, T] : A.length ? [t, A] : [t.kind === 'hall' ? a : t, net(this.hall)]; let best: number[] = []; for (const i of to) { const p = dry(this.plan(c(from), i)); if (p.length && (!best.length || p.length < best.length)) best = p } return best }
     const mk = (k: Issue['k'], item: Item | null, a: Bld, t: Bld): Issue => ({ b: b.id, k, item, at: a.id, to: t.id, path: gap(a, t) }), far = (a: Bld, t: Bld) => Math.hypot(a.x - t.x, a.y - t.y), close = (L: Bld[]) => L.sort((p, q) => far(p, b) - far(q, b))[0]
     if (b.kind === 'house') return road ? null : mk('road', null, b, this.hall)
     // 先看成品有沒有出路，再看每種原料有沒有來路
-    const outs = ITEMS.filter((i) => this.makes(b, i)), self = outs.filter((i) => this.cap(b, i) > 0), out = outs.find((i) => !self.includes(i)) ?? outs[0]!, sinks = all.filter((t) => t !== b && (this.cap(t, out) > 0 || (t.kind === 'hall' && (out === ORDERS[this.order]?.item || out === 'ingot' || out === 'tube' || out === 'bike' || out === 'cabin'))))
+    const outs = ITEMS.filter((i) => this.makes(b, i)), self = outs.filter((i) => this.cap(b, i) > 0), out = outs.find((i) => !self.includes(i)) ?? outs[0]!, sinks = all.filter((t) => t !== b && (this.cap(t, out) > 0 || (t.kind === 'hall' && (out === ORDERS[this.order]?.item || out === 'ingot' || out === 'tube' || out === 'bike' || out === 'cabin' || out === 'food' || out === 'post' || out === 'chip'))))
     const stuck = !sinks.some((t) => this.feeds(b, t)), same = sinks.filter((t) => side(t.x) === side(b.x))
     if (stuck && !road && !this.near(b).some((q) => dock(q))) return mk('road', null, b, close(same.length ? same : side(b.x) ? this.stations(1) : [this.hall]) ?? this.hall)
     for (const f of b.floors) for (const [i] of DEFS[f].in) { if (this.makes(b, i)) continue; const src = all.filter((a) => a !== b && this.makes(a, i)); if (src.length && !src.some((a) => this.feeds(a, b))) { const a = close(src)!; return mk('cut', i, a, b) } }
@@ -295,7 +300,7 @@ export class Sim {
   private spec(b: Bld) { let q = this.specs.get(b); if (!q || q.n !== b.floors.length) { q = { n: b.floors.length, in: bag(), out: bag() }; for (const k of b.floors) { for (const [i, c] of DEFS[k].in) q.in[i] += inCap(k as Craft, c); const o = DEFS[k].out; if (o) q.out[o]++ } this.specs.set(b, q) } return q }
   /** 還想要幾個（扣掉路上的） */
   need(b: Bld, it: Item): number {
-    if (b.kind === 'hall') { const o = ORDERS[this.order], want = o?.item === it ? o.n - this.got : 0, keep = it === 'ingot' ? 40 : it === 'tube' ? 36 : it === 'bike' ? 8 : it === 'cabin' ? Math.max(0, this.lines.length * (MAX_CABS - FREE_CABS) - this.cabins) : 0; return Math.max(0, want + Math.max(0, keep - b.inv[it]) - b.inc[it]) }
+    if (b.kind === 'hall') { const o = ORDERS[this.order], want = o?.item === it ? o.n - this.got : 0, keep = it === 'ingot' ? 40 : it === 'tube' ? 36 : it === 'bike' ? 8 : it === 'cabin' ? Math.max(0, this.lines.length * (MAX_CABS - FREE_CABS) - this.cabins) : it === 'food' || it === 'post' || it === 'chip' ? 12 : 0; return Math.max(0, want + Math.max(0, keep - b.inv[it]) - b.inc[it]) }
     if (dock(b)) return Math.max(0, Math.min(DOCK, b.want[it]) - b.up[it] - b.inc[it])
     const c = this.cap(b, it); return c ? Math.max(0, (this.makes(b, it) ? c >> 1 : c) - b.inv[it] - b.inc[it]) : 0
   }
@@ -311,7 +316,7 @@ export class Sim {
 
   // ---------- 每步 ----------
   step() {
-    this.tick++; this.settle(); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of this.hist) h[k] = 0 }
+    this.tick++; this.settle(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of this.hist) h[k] = 0 }
     const big = this.big; for (const b of this.shops()) if (!big || this.hot[ckAt(b.x, b.y)]) this.work(b); else if ((this.tick + b.id) % 20 === 0) this.batch(b, 20)
     if (this.lines.length) { if (this.tick % 10 === 0) this.wants(); this.cable() }
     if (this.vans.length && this.tick % 10 === 0) this.freight()
@@ -327,7 +332,7 @@ export class Sim {
   private list<T>(k: string, f: () => T): T { const c = this.lists.get(k); if (c && c.at === this.topo) return c.v as T; const v = f(); this.lists.set(k, { at: this.topo, v }); return v }
   private lists = new Map<string, { at: number; v: unknown }>()
   /** 有在生產的建築 */
-  shops(): Bld[] { return this.list('shops', () => [...this.blds.values()].filter((b) => b.kind !== 'house' && b.kind !== 'hall' && !dock(b))) }
+  shops(): Bld[] { return this.list('shops', () => [...this.blds.values()].filter((b) => !!DEFS[b.kind].out)) }
   /** 每個區塊有哪些建築（以左下角為準） */
   byChunk(): Map<number, Bld[]> { return this.list('chunk', () => { const M = new Map<number, Bld[]>(); for (const b of this.blds.values()) { const k = ckAt(b.x, b.y), L = M.get(k); if (L) L.push(b); else M.set(k, [b]) } return M }) }
   /** 附近幾個區塊內的建築 */
@@ -379,9 +384,29 @@ export class Sim {
   }
   /** 貨車只跑自己的站到別的站：缺最多的先送，少量的貨等湊多一點 */
   private haul(c: Carrier): boolean {
-    const s = this.blds.get(c.van); if (!s) return false; let bs = 0, T = 0, I: Item = 'ore'; for (const d of this.depots()) { if (d === s || !this.joined(s, d)) continue; const w = this.lack.get(d.id); if (!w) continue; for (const it of ITEMS) { const n = Math.min(VAN_LOAD, s.up[it], w[it]); if (n < 1 || (n < 4 && this.tick - s.last[it] < 20 * TPS)) continue; if (n > bs) { bs = n; T = d.id; I = it } } }
+    const s = this.blds.get(c.van); if (!s) return false; let bs = 0, T = 0, I: Item = 'ore'; for (const d of this.depots()) { if (d === s || !this.joined(s, d)) continue; const w = this.lack.get(d.id); if (!w) continue; for (const it of ITEMS) { const n = Math.min(this.vanLoad(s), s.up[it], w[it]); if (n < 1 || (n < 4 && this.tick - s.last[it] < 20 * TPS)) continue; if (n > bs) { bs = n; T = d.id; I = it } } }
     if (!T) return false; s.up[I] -= bs; s.last[I] = this.tick; this.lack.get(T)![I] -= bs; c.src = s.id; c.dst = T; c.item = I; c.t0n = bs; c.n = 0; c.st = 'src'; return true
   }
+
+  // ---------- 分區 ----------
+  private zoneL: Zone[] = []; private zoneOf = new Map<number, Zone>(); private zoneAt = -1; private zseq = 1; /** 分區改過幾次 */ zoneV = 0
+  /** 目前的分區。建築有變動時重新辨識；now 是馬上要最新的，否則一秒內更新 */
+  zones(now = false): Zone[] {
+    if (this.order < OPEN_MT || !now || this.zoneAt === this.topo) return this.zoneL; this.zoneAt = this.topo; const old = this.zoneL, L = findZones(this.blds.values(), (b) => { const a = this.access(b as Bld)[0]; return a === undefined ? -1 : this.net(a) }, old, () => this.zseq++)
+    if (JSON.stringify(L) === JSON.stringify(old)) return old; this.zoneL = L; this.zoneOf.clear(); for (const z of L) for (const i of z.ids) this.zoneOf.set(i, z); this.zoneV++; for (const z of L) if (!old.some((q) => q.id === z.id)) this.ev.push({ t: 'zone', id: z.id, up: true }); for (const z of old) if (!L.some((q) => q.id === z.id)) this.ev.push({ t: 'zone', id: z.id, up: false, use: z.use, name: z.name }); return L
+  }
+  zone(id: number): Zone | undefined { return this.zoneL.find((z) => z.id === id) }
+  zoneFor(b: number): Zone | undefined { return this.zoneOf.get(b) }
+  setZone(id: number, p: { name?: string; policy?: PolicyId }) { const z = this.zone(id); if (!z) return; if (p.name !== undefined) z.name = p.name.replace(/^[@\s]+/, '').trim().slice(0, 16); if (p.policy) z.policy = p.policy; this.zoneV++ }
+  /** 這一區的統計：每分鐘能做多少、住了幾位送貨員、幾台貨車 */
+  zoneStats(z: Zone) { const make = bag(), own = new Set(z.ids); for (const i of z.ids) { const b = this.blds.get(i); if (b) for (const f of b.floors) { const d = DEFS[f], o = d.out; if (o) make[o] += d.rate * this.power * this.boost(b, o) } } return { make, folk: z.use === 'res' ? this.carriers.filter((c) => own.has(c.home)).length : 0, vans: this.vans.filter((c) => own.has(c.van)).length } }
+  zoneProd(z: Zone): number { return ZONE_PROD * (z.mark && z.use !== 'res' && z.use !== 'log' ? MARK_PROD : 1) * (policyOf(z.policy).prod ?? 1) }
+  /** 同一區裡合併配送，一趟多載幾個 */
+  share(s: Bld, t: Bld): number { const z = this.zoneOf.get(s.id); return z && z === this.zoneOf.get(t.id) ? policyOf(z.policy).load ?? SHARE : 0 }
+  private eager(t: Bld): number { const z = this.zoneOf.get(t.id); return z ? policyOf(z.policy).first ?? 1 : 1 }
+  vanLoad(d: Bld): number { const z = this.zoneOf.get(d.id); return VAN_LOAD + (z ? policyOf(z.policy).van ?? 0 : 0) }
+  zonePace(z: Zone): number { return z.use === 'log' ? (z.mark ? MARK_VAN : 1) : (z.use === 'res' ? ZONE_PACE * (z.mark ? MARK_PACE : 1) : 1) * (policyOf(z.policy).pace ?? 1) }
+  private pace(c: Carrier): number { const z = this.zoneOf.get(c.van || c.home); return z ? this.zonePace(z) : 1 }
 
   // ---------- 開墾 ----------
   /** 新大陸上還沒開墾的地方 */
@@ -467,9 +492,9 @@ export class Sim {
   private job(c: Carrier): boolean {
     if (c.van) return this.haul(c); let bs = 0, S = null as Bld | null, T = null as Bld | null, I: Item = 'ore', A = 0
     const weigh = (s: Bld, it: Item, e: number, d1: number, t: Bld) => {
-      if (t === s || t.kind === 'house' || (dock(s) && dock(t))) return; const n = this.need(t, it); if (!n) return; const q = Math.min(LOAD, e, n); if (e < Math.min(LOAD, n) && it !== 'bike' && this.tick - s.last[it] < 12 * TPS) return
+      if (t === s || t.kind === 'house' || (dock(s) && dock(t))) return; const n = this.need(t, it); if (!n) return; const lot = LOAD + this.share(s, t), q = Math.min(lot, e, n); if (e < Math.min(LOAD, n) && it !== 'bike' && this.tick - s.last[it] < 12 * TPS) return
       const d2 = this.dist(t, s); if (d2 > 60) return; const o = ORDERS[this.order]?.item === it && ORDERS[this.order]!.n - this.got - t.inc[it] > 0
-      const pr = (t.kind === 'hall' ? (it === 'bike' ? 2.2 : o ? 1.5 : t.inv[it] + t.inc[it] < (it === 'tube' ? FLOOR_TUBES * 2 : HOUSE_INGOTS) ? 1.7 : 0.45) : dock(t) ? 1.4 : 1 + 1.5 * (1 - (t.inv[it] + t.inc[it]) / this.cap(t, it))) * (t.first ? 3 : 1), sc = (pr * q) / (d1 + d2 + 12); if (sc > bs) { bs = sc; S = s; T = t; I = it; A = q }
+      const pr = (t.kind === 'hall' ? (it === 'bike' ? 2.2 : o ? 1.5 : t.inv[it] + t.inc[it] < (it === 'tube' ? FLOOR_TUBES * 2 : HOUSE_INGOTS) ? 1.7 : 0.45) : dock(t) ? 1.4 : 1 + 1.5 * (1 - (t.inv[it] + t.inc[it]) / this.cap(t, it))) * (t.first ? 3 : 1) * this.eager(t), sc = (pr * q) / (d1 + d2 + 12); if (sc > bs) { bs = sc; S = s; T = t; I = it; A = q }
     }
     if (!this.big) for (const s of this.blds.values()) {
       if (s.kind === 'hall' || s.kind === 'house') continue; const d1 = this.steps(s.id, c.b); if (d1 === FAR) continue
@@ -480,7 +505,7 @@ export class Sim {
     }
     if (!S || !T) return false; S.res[I] += A; T.inc[I] += A; S.last[I] = this.tick; c.src = S.id; c.dst = T.id; c.item = I; c.t0n = A; c.n = 0; c.st = 'src'; return true
   }
-  speed(c: Carrier) { const n = this.crowd[c.b]!; return (c.van ? RIDE * 1.3 : c.bike ? RIDE : WALK) * (this.order > 2 ? 1.25 : 1) * (n > 2 ? Math.max(0.4, 2 / n) : 1) }
+  speed(c: Carrier) { const n = this.crowd[c.b]!; return (c.van ? RIDE * 1.3 : c.bike ? RIDE : WALK) * this.pace(c) * (this.order > 2 ? 1.25 : 1) * (n > 2 ? Math.max(0.4, 2 / n) : 1) }
   private move(c: Carrier) {
     if (c.st === 'ride') return; if (c.a < 0) { if ((this.tick + c.id) % 20 === 0) this.toHome(c); return }
     if (c.st === 'idle' || c.st === 'home') { if ((this.tick + c.id) % 8 === 0) { const h = this.base(c); if (!this.cross(c) && !this.job(c) && c.st === 'idle' && this.blds.has(h) && this.steps(h, c.b, this.big) > 0 && this.steps(h, c.b, this.big) < FAR) c.st = 'home' } if (c.st === 'idle') return }
@@ -494,14 +519,14 @@ export class Sim {
 
   // ---------- 存檔 ----------
   save(): Save {
-    return { ver: VER, cabins: this.cabins, lines: this.lines.map((l) => [l.a, l.b]), tick: this.tick, seed: this.geo.seed, home: this.geo.home, size: this.geo.size, open: [...this.open], road: [...this.paved].sort((a, b) => a - b), order: this.order, got: this.got, riders: this.riders, made: { ...this.made }, fuses: this.plants.map((g) => ({ r: g.recipe, ids: g.ids })), seq: this.seq, carriers: this.carriers.map((c) => ({ home: c.home, bike: c.bike, v: c.v, ...(c.post ? { post: c.post } : {}) })),
+    return { ver: VER, cabins: this.cabins, lines: this.lines.map((l) => [l.a, l.b]), tick: this.tick, seed: this.geo.seed, home: this.geo.home, size: this.geo.size, open: [...this.open], road: [...this.paved].sort((a, b) => a - b), order: this.order, got: this.got, riders: this.riders, made: { ...this.made }, zones: this.zones(true).map(({ id, use, name, policy, ids }) => ({ id, use, name, policy, ids })), zseq: this.zseq, fuses: this.plants.map((g) => ({ r: g.recipe, ids: g.ids })), seq: this.seq, carriers: this.carriers.map((c) => ({ home: c.home, bike: c.bike, v: c.v, ...(c.post ? { post: c.post } : {}) })),
       blds: [...this.blds.values()].map((b) => { const inv = { ...b.inv }; for (const c of this.carriers) if (c.src === b.id && c.n) inv[c.item] += c.n; for (let f = 0; f < b.floors.length; f++) if (b.work[f]!.on) for (const [i, q] of DEFS[b.floors[f]!].in) inv[i] += q; const up = { ...b.up }; if (b.kind === 'depot') for (const c of this.vans) if (c.src === b.id && c.t0n) up[c.item] += c.t0n; for (const l of this.lines) for (const c of l.cabs) if (c.n && (c.p < 0.5 ? l.a : l.b) === b.id) up[c.item] += c.n; return { id: b.id, kind: b.kind, up, x: b.x, y: b.y, floors: [...b.floors], inv, first: b.first, v: b.v, rot: b.rot, solo: b.solo } }) }
   }
   static load(raw: Save): Sim {
     const o = migrate(raw); if (!Array.isArray(o.blds) || o.blds[0]?.kind !== 'hall') throw new Error('bad save'); const s = new Sim(new Geo(o.seed ?? 7, o.home !== false, o.size ?? 8)); for (const k of o.open ?? []) s.open.add(k); for (const i of o.road) if (s.geo.inside(xOf(i), yOf(i))) s.pave(i, 1)
     for (const q of o.blds) { if (!DEFS[q.kind]) throw new Error('unknown building'); const b = s.add(q.kind, q.x, q.y, q.id); b.floors = q.floors.slice(0, MAXF); b.work = b.floors.map(newWork); b.inv = { ...bag(), ...q.inv }; b.up = { ...bag(), ...q.up }; b.first = q.first; b.v = q.v; b.rot = (q.rot ?? 0) & 3; b.solo = !!q.solo }
     s.regroup([...s.blds.keys()]); for (const f of o.fuses ?? []) { const r = fuseOf(f.r), L = f.ids.map((i) => s.blds.get(i)); if (r && L.every((b) => b) && fits(r, L as Bld[], s.land)) s.weld(r, f.ids, false) }
-    s.cabins = o.cabins ?? 0; for (const [a, b] of o.lines ?? []) { const A = s.blds.get(a), B = s.blds.get(b); if (A?.kind === 'station' && B?.kind === 'station') s.lines.push({ a, b, len: Math.hypot(A.x - B.x, A.y - B.y), cabs: [] }) } s.wire(); s.seq = o.seq; s.tick = o.tick; s.order = o.order; s.got = o.got; s.riders = o.riders; s.made = { ...bag(), ...o.made }; s.touch(); for (const c of o.carriers) if (s.blds.has(c.home)) s.spawn(c.home, c.bike, c.v, c.post && s.lines.some((l) => l.b === c.post) ? c.post : 0); return s
+    s.cabins = o.cabins ?? 0; for (const [a, b] of o.lines ?? []) { const A = s.blds.get(a), B = s.blds.get(b); if (A?.kind === 'station' && B?.kind === 'station') s.lines.push({ a, b, len: Math.hypot(A.x - B.x, A.y - B.y), cabs: [] }) } s.wire(); s.seq = o.seq; s.tick = o.tick; s.order = o.order; s.got = o.got; s.riders = o.riders; s.made = { ...bag(), ...o.made }; s.zoneL = (o.zones ?? []).map((z) => ({ ...z, mark: 0 })); s.zseq = o.zseq ?? 1; s.touch(); s.zones(true); s.ev = []; for (const c of o.carriers) if (s.blds.has(c.home)) s.spawn(c.home, c.bike, c.v, c.post && s.lines.some((l) => l.b === c.post) ? c.post : 0); return s
   }
   why(w: Work): Msg { return w.st === 0 ? msg('w.run') : w.st === 2 ? msg('w.full') : w.miss ? msg('w.miss', { i: `@i.${w.miss}` }) : msg('w.wait') }
 }

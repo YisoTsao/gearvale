@@ -16,7 +16,7 @@ for n,(w,h,ax,ay) in mt.items():
     else: add(n,soft(Image.open(T+n+'.png')),ax,ay)
 for n,(w,h,ax,ay) in ms.items():
     if n[:6] in('t_leaf','t_pine','t_pink') and n not in mt: add(n,soft(Image.open(S+n+'.png')),ax,ay)
-IT=['ore','ingot','tube','gear','rubber','tire','bike','copper','wire','cabin']
+IT=['ore','ingot','tube','gear','rubber','tire','bike','copper','wire','cabin','food','post','chip']
 for n in IT:
     im=Image.open(f'{T}it_{n}.png').convert('RGBA'); bb=im.getbbox(); s=max(bb[2]-bb[0],bb[3]-bb[1]); q=Image.new('RGBA',(s,s)); q.paste(im.crop(bb),((s-bb[2]+bb[0])//2,(s-bb[3]+bb[1])//2)); q=q.resize((96,96),Image.LANCZOS); q.save(A+f'i_{n}.webp',quality=92); add('i_'+n,q,48,48)
 # 工具列縮圖：把樓層和屋頂疊起來
@@ -26,6 +26,8 @@ def comp(p,name):
     B=B.crop(B.getchannel('A').point(lambda v:255*(v>90)).getbbox()); B.thumbnail((150,120),Image.LANCZOS); B.save(A+f'u_{name}.webp',quality=92)
 for k in('smelt','tube','gear','tire','bike','wire','cabin'): comp([(f'g_{k}',0),(f'r_{k}',1.02)],k)
 comp([('g_h1',0),('r_h1',1.02)],'house'); comp([('mine_1',0)],'mine'); comp([('rubber_1',0)],'rubber'); comp([('copper_1',0)],'copper'); comp([('station',0),('stationT',0)],'station'); comp([('hall',0)],'hall'); comp([('depot',0)],'depot')
+for k in('farm','inn','lab','park','market','power','mill','ware','tower','dome','harbor','rail','air'): comp([(k,0)],k)
+comp([('wonder_2',0)],'wonder')
 L.sort(key=lambda t:-t[1].height); P=2048; pages=[]; fr={}
 for n,im,ax,ay in L:
     w,h=im.width+4,im.height+4

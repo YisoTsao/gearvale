@@ -1,9 +1,10 @@
 import 'pixi.js/unsafe-eval'
 import { Application, Container, Graphics, type ImageSource, Sprite, Text, Texture } from 'pixi.js'
 import { t as tr } from '../i18n'
-import { DEFS, DX, DY, type Craft, type Item, type Kind } from '../sim/data'
+import { DEFS, USES, DX, DY, type Craft, type Item, type Kind } from '../sim/data'
 import { BRIDGE, CH, FOUNT, MT, PLAZA, TREES, WX, WY, ck, ckAt, ckx, cky, cxOf, idx, inMt, xOf, yOf, type Tree } from '../sim/map'
 import { OPEN_MT, OPEN_WILD, POWERED } from '../sim/orders'
+import { policyOf, type Zone } from '../sim/zone'
 import { Land, farChunk, veil } from './land'
 import { dock, type Bld, type Carrier, type Ev, type FloorKind, type Sim } from '../sim/sim'
 import type { Cluster, Lot } from '../sim/cluster'
@@ -31,7 +32,7 @@ const RIVER = [(y: number) => 48 + 1.7 * Math.sin((y - 20.5) / 7), (y: number) =
 /** 預覽用的建築：還沒蓋下去，或正要搬過去 */
 export type Shade = Lot
 export type Ghost = { k: 'set'; set: Shade[]; ok: boolean; join: { c: Cluster; lots: Lot[] } | null } | { k: 'road'; path: number[]; ok: boolean } | { k: 'rect'; x0: number; y0: number; x1: number; y1: number } | null
-const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : k === 'depot' ? 2.7 : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? 5 : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
+const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : DEFS[k].top ? DEFS[k].top! : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? 5 : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
 interface BV { c: Container; sh: Sprite | null; key: string; pop: number; bub: Container | null; bk: string; puff: number; glow: Sprite; bad: number; show: Show | null; /** 造型：變了才彈一下，只換門窗不彈 */ form: string; floors: number; /** 屬於哪一種融合造型 */ team: string; /** 沒變就不用重算造型 */ sig: string; g: Cluster | undefined; smoke: Model['smoke'] }
 interface Tile { x: number; y: number; w: number; h: number; s: Sprite | null; src: ImageSource | null; on: boolean }
 interface LV { key: string; g: Graphics; cabs: Map<number, { c: Container; it: Sprite; sh: Sprite; man: Sprite }>; roofs: Sprite[]; py: Sprite[]; pts: [number, number, number][]; pre: number[]; len: number }
@@ -50,6 +51,7 @@ export class Scene {
   /** 區塊：near 是要畫細節的，far 是縮很小時只畫色塊的；離開畫面就卸下圖片，經濟資料一直留在模擬裡 */
   private land: Land | null = null; private near = new Set<number>(); private spans: { k: number; cx: number; cy: number; u0: number; u1: number; v0: number; v1: number }[] = []; private woods = new Map<number, { s: Sprite; i: number }[]>(); private wroad = new Map<number, { g: Graphics; h: number }>(); private wroadL = new Container(); private farL = new Container(); private farV = new Map<number, { g: Graphics; h: string }>(); private veilL = new Container(); private veilAt = ''; private dirty = false; far = false; private known = new Set<number>(); private rough = 0; private tuft!: ImageSource
   get geo() { return this.sim.geo } get open() { return this.sim.order >= OPEN_WILD }
+  /** 世界工程蓋到第幾期 */ wonder = 0
   /** 除錯用：載入了幾個區塊、幾張遠景 */
   loaded() { return { near: this.near.size, far: this.farV.size, woods: this.woods.size } }
   perf = new Perf(this); private hid: number[] = []
@@ -61,7 +63,7 @@ export class Scene {
     const g = new Sprite(new Texture({ source: L.g })); g.setSize(GW, GH); this.ground.addChild(g); this.ground.position.set(GX, GY); const k = GW / A.gw
     for (let y = 0; y < A.gh; y += A.gc) for (let x = 0; x < A.gw; x += A.gc) this.tiles.push({ x: Math.max(0, x - 1) * k, y: Math.max(0, y - 1) * k, w: A.gc * k, h: A.gc * k, s: null, src: null, on: false })
     this.tuft = await load('tufts.webp'); this.soft = softTex('255,255,255'); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
-    this.world.addChild(this.ground, this.live, this.roadG, this.wroadL, this.farL, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.veilL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
+    this.world.addChild(this.ground, this.live, this.roadG, this.wroadL, this.farL, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.veilL, this.zoneL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
     this.raise(); for (const t of TREES) { const q = this.plant(t); if (q) this.trees.push(q) }
     const F = FOUNT.x + 1, G = FOUNT.y + 1; this.objs.addChild(this.mk('fount', F, G)); this.spin = this.mk('spin_0', F, G); this.spin.zIndex += 0.1; this.objs.addChild(this.spin)
     for (const [x, y, s] of [[16.6, 21.55, 1], [23.4, 21.55, 1], [16.6, 16.45, 1], [23.4, 16.45, 1]] as const) { const b = this.mk('bench', x, y); b.scale.x *= s; this.objs.addChild(b) }
@@ -110,7 +112,9 @@ export class Scene {
   /** 點到空地或放不下時，格子閃一下 */
   flash(x: number, y: number, n: number, color: number) { const g = new Graphics(); this.poly(g, x, y, x + n, y + n).fill({ color, alpha: 0.35 }).stroke({ width: 3, color }); this.hintL.addChild(g); this.flashes.push({ g, t: 0 }) }
   /** 換語言後重畫地圖上的文字 */
-  relabel() { for (const v of this.bv.values()) { v.bk = ''; v.bub?.destroy({ children: true }); v.bub = null } this.bubbles() }
+  /** 外觀要重排，但建築沒變（例如換了政策） */
+  touch() { this.dirty = true }
+  relabel() { this.zoneTag++; for (const v of this.bv.values()) { v.bk = ''; v.bub?.destroy({ children: true }); v.bub = null } this.bubbles() }
   center(x: number, y: number, z?: number) { this.fly = null; const [a, b] = this.px(x, y); this.cam.x = a; this.cam.y = b; if (z) this.cam.z = z; this.pan(0, 0) }
 
   // ---------- 地圖與建築 ----------
@@ -127,7 +131,7 @@ export class Scene {
       const [cx, cy] = [b.x + b.n / 2, b.y + b.n / 2], [sx, sy] = this.px(cx, cy), c = m ? this.stack(m) : this.body(b.kind, b.floors); c.position.set(sx, sy); c.zIndex = cx - cy; this.objs.addChild(c)
       const near = Math.abs(sx - this.cam.x) < this.w / 2 / this.cam.z + 120 && Math.abs(sy - this.cam.y) < this.h / 2 / this.cam.z + 160, play = fresh && from >= 0 && near && !this.quick && !this.lowMotion && this.busy() < 40
       const same = (x: number, y: number) => { const q = g && this.geo.inside(x, y) ? s.blds.get(s.occ[idx(x, y)]!) : undefined; return !!q && s.group(q.id) === g }, show = play ? new Show(c, this.spr, edges(b, same), floor(b, same), from, F, Math.max(F, Math.ceil(topOf(b.kind, F) / FH - 1)), 0.1, FH, HZ, !!g && g.look !== 'works' && g.ids.some((q) => q !== b.id && was.has(q)), (x, y, z) => this.raw(x, y, z)) : null; if (fresh && this.lowMotion) c.alpha = 0
-      let sh: Sprite | null = null; const n = `sh${b.n}_${b.floors.length}`; if (this.spr[n] && (g || b.kind !== 'mine' && b.kind !== 'rubber' && b.kind !== 'copper') && b.kind !== 'station') { sh = this.mk(n, cx, cy); this.shL.addChild(sh) }
+      let sh: Sprite | null = null; const n = `sh${b.n}_${b.floors.length}`; if (this.spr[n] && (g || b.kind !== 'mine' && b.kind !== 'rubber' && b.kind !== 'copper') && b.kind !== 'station' && !DEFS[b.kind].solo) { sh = this.mk(n, cx, cy); this.shL.addChild(sh) }
       const glow = new Sprite(this.warm); glow.anchor.set(0.5); glow.position.set(sx, sy - 14 - b.floors.length * 14); glow.scale.set(b.n * 1.5, b.n * 1.1); this.bldGlow.addChild(glow)
       v = { c, sh, key, pop: fresh && !play && !this.quick && !this.lowMotion ? 0 : 1, show, team, sig, g, bub: null, bk: '', puff: Math.random(), glow, bad: 0, form, floors: b.floors.length, smoke: m?.smoke ?? [] }; this.bv.set(b.id, v); if (fresh && !this.quick) this.puffAt(sx, sy, 6)
     }
@@ -139,8 +143,9 @@ export class Scene {
     const lamp = (x: number, y: number) => { put('lamp', x, y); const [a, b] = this.px(x, y, 1.15), g = new Sprite(this.warm); g.anchor.set(0.5); g.position.set(a, b); g.scale.set(lit ? 1.6 : 1.5); if (lit) g.tint = 0xfff2cf; const h = new Sprite(this.warm); h.anchor.set(0.5); h.position.set(a, b + 45); h.scale.set(lit ? 3.7 : 3.4, lit ? 1.95 : 1.8); h.alpha = 0.6; this.lampGlow.addChild(g, h) }
     const mine = this.lanes();
     const lit = s.order >= POWERED; if (s.order > 0) { for (const [x, y] of [[15.2, 16.2], [24.8, 16.2], [15.2, 21.8], [24.8, 21.8]] as const) lamp(x, y); for (const i of mine) { const x = xOf(i), y = yOf(i); if ((x * 2 + y * 3) % 5) continue; for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) { const j = idx(x + dx, y + dy); if (this.geo.inside(x + dx, y + dy) && !s.walk(j)) { lamp(x + 0.5 + dx * 0.43, y + 0.5 + dy * 0.43); break } } } }
+    const zc = this.zoneCells(here)
     // 路邊的花台、木箱、信箱、盆栽和水井；同一格的位置固定，不會每次重畫就換
-    for (const i of mine) { const x = xOf(i), y = yOf(i), h = (((x * 7 + y * 11 + 500) % 9) + 9) % 9; if (h > 3 || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return this.geo.inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !this.geo.fix[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(`prop_${h}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }
+    for (const i of mine) { const x = xOf(i), y = yOf(i), h = (((x * 7 + y * 11 + 500) % 9) + 9) % 9, zn = zc.get(i), lush = zn && policyOf(zn.policy).lush; if (h > (lush ? 6 : zn ? 4 : 3) || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return this.geo.inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !this.geo.fix[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(zn && (h > 2 || h === 1) ? (h > 4 ? (h === 5 ? 'prop_0' : 'prop_3') : `zd_${zn.use}`) : `prop_${Math.min(h, 3)}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }
     if (s.order > 1) for (const [x, y] of [[15.45, 16.5], [24.55, 16.5], [15.45, 21.5], [24.55, 21.5]] as const) put('prop_3', x, y)
     if (s.order > 3) for (const [x, y] of [[18.2, 21.6], [21.8, 21.6], [18.2, 16.4], [21.8, 16.4]] as const) put('prop_0', x, y)
     if (s.order > 2) for (const [x, y, k] of [[16.4, 19.9, 0], [16.4, 18.3, 1], [22.9, 18.4, 2], [22.9, 20.0, 0]] as const) put(`stall_${k}`, x, y)
@@ -155,7 +160,7 @@ export class Scene {
   /** 把樓層和屋頂疊成一棟 */
   private body(k: Kind, floors: readonly FloorKind[], ghost = false): Container {
     const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; (s as Part).z = z; c.addChild(s) }
-    if (k === 'hall') add('hall'); else if (k === 'depot') add('depot'); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
+    if (k === 'hall') add('hall'); else if (DEFS[k].solo) add(k === 'wonder' ? `wonder_${ghost ? 2 : this.wonder}` : k); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
     else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
   /** 街道依區塊分開畫，只重畫有變的那一塊 */
@@ -331,6 +336,26 @@ export class Scene {
 
   // ---------- 選取與預覽 ----------
   select(id: number) { this.sel = id; this.drawOver() }
+  // ---------- 分區 ----------
+  private zoneL = new Container(); private zoneAt = ''; /** 分區圖開著 */ zoneMap = false; private tags: Container[] = []; /** 特別標出的分區 */ zoneSel = 0
+  /** 每一格屬於哪一區：建築本身和外圍一格 */
+  private zoneCells(L: Iterable<Bld>): Map<number, Zone> { const M = new Map<number, Zone>(); for (const b of L) { const z = this.sim.zoneFor(b.id); if (z) for (let y = b.y - 1; y <= b.y + b.n; y++) for (let x = b.x - 1; x <= b.x + b.n; x++) { const i = idx(x, y); if (!M.has(i) || this.sim.occ[i] === b.id) M.set(i, z) } } return M }
+  zoneTile(x: number, y: number): Zone | undefined { return this.geo.inside(x, y) ? this.zoneCells(this.sim.byChunk().get(ckAt(x, y)) ?? []).get(idx(x, y)) : undefined }
+  /** 範圍色塊和名牌。分區圖打開、選到分區，或縮到遠景時才畫 */
+  private zoning() { this.bubL.visible = !this.zoneMap;
+    const s = this.sim, on = this.zoneMap || this.far, key = on || this.zoneSel ? `${s.zoneV},${s.topo},${on},${this.zoneSel},${this.zoneTag}` : ''; if (key !== this.zoneAt) {
+      this.zoneAt = key; this.zoneL.removeChildren().forEach((q) => q.destroy({ children: true })); this.tags = []; if (!key) return
+      for (const z of s.zones()) {
+        if (!on && z.id !== this.zoneSel) continue; const B = z.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), C = this.zoneCells(B), color = USES[z.use].color, g = new Graphics(), hot = z.id === this.zoneSel; let mx = 0, my = 0
+        const rows = new Map<number, number[]>(); for (const i of C.keys()) { const y = yOf(i), r = rows.get(y); if (r) r.push(xOf(i)); else rows.set(y, [xOf(i)]) }
+        for (const [y, r] of rows) { r.sort((a, b) => a - b); for (let k = 0; k < r.length; ) { let e = k; while (r[e + 1] === r[e]! + 1) e++; this.poly(g, r[k]!, y, r[e]! + 1, y + 1); k = e + 1 } } g.fill({ color, alpha: hot ? 0.42 : 0.3 })
+        for (const i of C.keys()) { const x = xOf(i), y = yOf(i); for (const [a, b, p, q] of [[0, -1, [x, y], [x + 1, y]], [1, 0, [x + 1, y], [x + 1, y + 1]], [0, 1, [x + 1, y + 1], [x, y + 1]], [-1, 0, [x, y + 1], [x, y]]] as const) if (!C.has(idx(x + a, y + b))) g.moveTo(...this.px(p[0], p[1])).lineTo(...this.px(q[0], q[1])) } g.stroke({ width: hot ? 5 : 3, color: hot ? 0xffffff : color, alpha: 0.95 })
+        for (const b of B) { mx += b.x + b.n / 2; my += b.y + b.n / 2 } const [u, v] = this.px(mx / B.length, my / B.length), c = new Container(), x = new Text({ text: this.zoneName(z), style: { fontFamily: 'PF, sans-serif', fontWeight: '800', fontSize: 17, fill: 0xffffff } }), w = x.width + 26, p = new Graphics(); p.moveTo(-8, -10).lineTo(0, 0).lineTo(8, -10).fill(color).roundRect(-w / 2, -42, w, 33, 12).fill(color).stroke({ width: 2.5, color: 0xfff9ea }); x.anchor.set(0.5); x.position.set(0, -25.5); c.addChild(p, x); c.position.set(u, v); this.zoneL.addChildAt(g, 0); this.zoneL.addChild(c); this.tags.push(c)
+      }
+    }
+    const k = Math.max(1, 0.85 / this.cam.z); for (const c of this.tags) c.scale.set(k)
+  }
+  /** 名牌上的字由介面提供，語言改變時 zoneTag 加一 */ zoneName = (z: Zone) => z.name || String(z.id); zoneTag = 0
   /** 框出選到的那塊未開墾地 */
   lot(k: number) { this.lotG.clear(); if (k < 0) return; const X = WX + ckx(k) * CH, Y = WY + cky(k) * CH; this.poly(this.lotG, X, Y, X + CH, Y + CH).fill({ color: 0xfff2c8, alpha: 0.28 }).stroke({ width: 6, color: 0xffffff }) }
   private lotG = new Graphics()
@@ -379,7 +404,7 @@ export class Scene {
   // ---------- 每幀 ----------
   private frame(dt: number) { const t = performance.now(); this.draw(dt); this.perf.frame(this.app.ticker.elapsedMS, performance.now() - t) }
   private draw(dt: number) {
-    this.t += dt; this.onFrame(dt); this.flying(dt); this.stream(); this.hintG.alpha = this.lowMotion ? 0.9 : 0.65 + Math.sin(this.t / 260) * 0.35; for (let k = this.flashes.length - 1; k >= 0; k--) { const f = this.flashes[k]!; f.t += dt / 380; f.g.alpha = 1 - f.t; if (f.t >= 1) { f.g.destroy(); this.flashes.splice(k, 1) } } if (this.sim.topo !== this.topo || this.sim.order !== this.stage) this.rebuild(); this.carriers(dt); this.stroll(dt); this.gondolas(dt); this.alive(dt); const s = this.sim, c = this.cam
+    this.t += dt; this.onFrame(dt); this.flying(dt); this.stream(); this.zoning(); this.hintG.alpha = this.lowMotion ? 0.9 : 0.65 + Math.sin(this.t / 260) * 0.35; for (let k = this.flashes.length - 1; k >= 0; k--) { const f = this.flashes[k]!; f.t += dt / 380; f.g.alpha = 1 - f.t; if (f.t >= 1) { f.g.destroy(); this.flashes.splice(k, 1) } } if (this.sim.topo !== this.topo || this.sim.order !== this.stage) this.rebuild(); this.carriers(dt); this.stroll(dt); this.gondolas(dt); this.alive(dt); const s = this.sim, c = this.cam
     if ((this.bubAt += dt) > 400) { this.bubAt = 0; this.bubbles() } if (this.sel && (this.linkAt += dt) > 700) { this.linkAt = 0; this.drawOver() }
     if (s.order > 1) { const a = this.spr[`spin_${Math.floor(this.t / 90) % 8}`]!; this.spin.texture = a.t; this.spin.anchor.set(a.ax, a.ay) }
     for (const v of this.bv.values()) if (v.pop < 1) { v.pop = Math.min(1, v.pop + dt / 420); const p = v.pop, e = 1 + Math.sin(p * Math.PI * 2.4) * 0.14 * (1 - p); v.c.scale.set(2 - e, e) }

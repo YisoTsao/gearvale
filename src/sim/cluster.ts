@@ -1,6 +1,6 @@
 import { DX, DY, type Kind } from './data'
 import type { FuseId } from './fuse'
-import { MERGES, PATTERNS, RECIPES, type Look, type Shape } from './merge'
+import { MAX_LOTS, MERGES, PATTERNS, RECIPES, type Look, type Shape } from './merge'
 
 /** 融合需要知道的建築資料。原本的建築都還在，建築群只是把它們的編號收在一起 */
 export interface Lot { id: number; kind: Kind; x: number; y: number; n: number; floors: readonly unknown[]; rot: number; solo: boolean; /** 顏色 */ v: number }
@@ -48,6 +48,13 @@ export function beside(land: Land, b: Lot): Lot[] {
 }
 export function flood(land: Land, from: Lot, ok: (a: Lot, b: Lot) => boolean = canJoin): Lot[] { const L = [from], seen = new Set([from.id]); for (let i = 0; i < L.length; i++) for (const b of beside(land, L[i]!)) if (!seen.has(b.id) && ok(L[i]!, b)) { seen.add(b.id); L.push(b) } return L }
 
+/** 相連的一大片分成每群最多 max 棟。從最早蓋的開始，先收編號小的鄰居：之後再加蓋，前面已經成形的不會變。
+ *  還沒放下的（編號不是正數）排最後 */
+export function portion(M: Lot[], land: Land, max = MAX_LOTS): Lot[][] {
+  if (!max || M.length <= max) return [M]; const age = (b: Lot) => (b.id > 0 ? b.id : 1e9 - b.id), left = new Map([...M].sort((a, b) => age(a) - age(b)).map((b) => [b.id, b])), out: Lot[][] = []
+  while (left.size) { const f = left.values().next().value!, L: Lot[] = [], edge = new Map([[f.id, f]]); while (edge.size && L.length < max) { let q: Lot | null = null; for (const b of edge.values()) if (!q || age(b) < age(q)) q = b; edge.delete(q!.id); left.delete(q!.id); L.push(q!); for (const n of beside(land, q!)) if (left.has(n.id)) edge.set(n.id, left.get(n.id)!) } out.push(L) } return out
+}
+
 export class Clusters {
   all = new Map<number, Cluster>(); private of = new Map<number, number>(); /** 最近一次重算的時間（毫秒）與碰到的棟數 */ ms = 0; touched = 0
   constructor(private land: Land) {}
@@ -56,7 +63,7 @@ export class Clusters {
   update(ids: Iterable<number>) {
     const t = performance.now(), seeds = new Set<number>(), done = new Set<number>(), drop = (id: number) => { const g = this.get(id); if (g) { this.all.delete(g.id); for (const m of g.ids) { this.of.delete(m); seeds.add(m) } } }
     for (const id of ids) { seeds.add(id); drop(id) }
-    for (const id of seeds) { const b = this.land.get(id); if (!b || done.has(id)) continue; const M = flood(this.land, b); for (const m of M) { done.add(m.id); drop(m.id) } if (M.length > 1) { const c = describe(M); this.all.set(c.id, c); for (const m of c.ids) this.of.set(m, c.id) } }
+    for (const id of seeds) { const b = this.land.get(id); if (!b || done.has(id)) continue; const M = flood(this.land, b); for (const m of M) { done.add(m.id); drop(m.id) } for (const P of portion(M, this.land)) if (P.length > 1) { const c = describe(P); this.all.set(c.id, c); for (const m of c.ids) this.of.set(m, c.id) } }
     this.touched = done.size; this.ms = performance.now() - t
   }
 }

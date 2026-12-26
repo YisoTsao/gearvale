@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { CAB, DEFS, DEPOT_TUBES, VANS, VAN_LOAD, DOCK, ITEMS, MAXF, MAX_CABS, upper, type Craft, type Item, type Kind } from '../sim/data'
+import { CAB, DEFS, USES, USE_IDS, VANS, DOCK, ITEMS, MAXF, MAX_CABS, upper, type Craft, type Item, type Kind } from '../sim/data'
 import { LANGS, t, time, tm, type Key } from '../i18n'
 import { ckx, cky, xOf } from '../sim/map'
 import { OPEN_MT, OPEN_WILD, ORDERS, okey } from '../sim/orders'
 import { dock, type Bld } from '../sim/sim'
-import { FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES, game, toolsNow } from './game'
-import { say, ui, type Tool } from './store'
+import { FLOOR_TUBES, HOUSE_INGOTS, game, tabTools, toolsNow, zoneKey } from './game'
+import { SHARE, policiesOf, policyOf } from '../sim/zone'
+import { say, ui, type Tab, type Tool } from './store'
 
 const bn = (k: string) => t(`b.${k}` as Key)
 /** 數字一變就跳一下 */
@@ -13,7 +14,7 @@ const Num = ({ v }: { v: number }) => <span key={v} className="num">{v}</span>
 const Lang = () => <div className="lang" role="group" aria-label={t('lang')}>{LANGS.map(([l, n]) => <button key={l} lang={l === 'zh' ? 'zh-Hant' : 'en'} className={ui.getState().lang === l ? 'on' : ''} aria-pressed={ui.getState().lang === l} onClick={() => game.setLang(l)}>{n}</button>)}</div>
 
 const Ico = ({ i, s = 28 }: { i: Item; s?: number }) => <img src={`./a/i_${i}.webp`} width={s} height={s} alt={t(`i.${i}`)} title={t(`i.${i}`)} draggable={false} />
-const P = { redo: 'M16 5l5 5-5 5M21 10H11a6 6 0 0 0 0 12h2', turn: 'M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5', undo: 'M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12h-2', del: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', menu: 'M4 6h16M4 12h16M4 18h16', pause: 'M8 5v14M16 5v14', play: 'M7 4l12 8-12 8z', x: 'M5 5l14 14M19 5 5 19', home: 'M4 11l8-7 8 7M6 10v10h12V10', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', road: 'M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v3', hill: 'M2 20 9 7l4 7 3-4 6 10zM7 11l2 2 2-2', man: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M5 21c0-5 3-7 7-7s7 2 7 7', ok: 'M5 13l5 5L20 6', up: 'M12 20V5M5 12l7-7 7 7', flag: 'M5 22V3M5 4h13l-3 4 3 4H5' }
+const P = { redo: 'M16 5l5 5-5 5M21 10H11a6 6 0 0 0 0 12h2', turn: 'M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5', undo: 'M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12h-2', del: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', menu: 'M4 6h16M4 12h16M4 18h16', pause: 'M8 5v14M16 5v14', play: 'M7 4l12 8-12 8z', x: 'M5 5l14 14M19 5 5 19', home: 'M4 11l8-7 8 7M6 10v10h12V10', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', road: 'M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v3', hill: 'M2 20 9 7l4 7 3-4 6 10zM7 11l2 2 2-2', man: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M5 21c0-5 3-7 7-7s7 2 7 7', ok: 'M5 13l5 5L20 6', up: 'M12 20V5M5 12l7-7 7 7', zone: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', flag: 'M5 22V3M5 4h13l-3 4 3 4H5' }
 const I = ({ n, s = 22 }: { n: keyof typeof P; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} fill={n === 'play' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={P[n]} /></svg>
 const same = (a: Tool, b: Tool) => !!a && !!b && a.k === b.k && (a.k !== 'bld' || (b.k === 'bld' && a.kind === b.kind))
 const label = (q: NonNullable<Tool>) => (q.k === 'road' ? t('t.road') : q.k === 'bld' ? bn(q.kind) : t(q.k === 'move' ? 'p.move' : 't.del'))
@@ -32,10 +33,12 @@ function Order() {
     {open && <><small className="say">{t('o.say', { w: t(okey(s.order, 'w')), s: t(okey(s.order, 's')) })}</small>{o.steps.map((q, k) => { const ok = q.ok(s); return <small key={k} className={`stp ${ok ? 'ok' : k === next ? 'now' : ''}`}><i>{ok ? <I n="ok" s={13} /> : k + 1}</i><span>{t(okey(s.order, k))}</span></small> })}{cut && <small className="cut" role="status">{t(`d.${cut.k}Long`, { b: name(cut.b), s: name(cut.at), i: `@i.${cut.item}` })}</small>}</>}</button>
 }
 function Dock() {
-  const tool = ui((q) => q.tool), touch = ui((q) => q.touch); ui((q) => q.rev); const all = toolsNow(), L = touch ? [all[0]!, ...all.slice(9), ...all.slice(1, 9)] : all // 手機上新工具排前面，不用捲到底
-  return <div className="dock" role="toolbar" aria-label={t('u.build')}>{L.map(({ tool: q, key }) => <button key={key} className={same(tool, q) ? 'on' : ''} aria-pressed={same(tool, q)} onClick={() => game.setTool(same(tool, q) ? null : q)} title={q.k === 'bld' ? t(`n.${q.kind}`) : t('t.roadNote')}>{q.k === 'bld' ? <img src={`./a/u_${q.kind}.webp`} alt="" draggable={false} /> : <I n="road" s={36} />}<span className="nm">{label(q)}</span>{q.k === 'bld' && q.kind === 'house' && <u className={game.sim.stock.ingot < HOUSE_INGOTS ? 'no' : ''}><Ico i="ingot" s={16} />{HOUSE_INGOTS}</u>}{q.k === 'bld' && q.kind === 'station' && <u className={game.sim.stock.tube < STATION_TUBES ? 'no' : ''}><Ico i="tube" s={16} />{STATION_TUBES}</u>}{q.k === 'bld' && q.kind === 'depot' && <u className={game.sim.stock.tube < DEPOT_TUBES ? 'no' : ''}><Ico i="tube" s={16} />{DEPOT_TUBES}</u>}{!touch && <kbd>{key}</kbd>}</button>)}
-    <button className={tool?.k === 'del' ? 'on' : ''} aria-pressed={tool?.k === 'del'} onClick={() => game.setTool(tool?.k === 'del' ? null : { k: 'del' })}><I n="del" s={34} /><span className="nm">{t('t.del')}</span>{!touch && <kbd>X</kbd>}</button></div>
+  const tool = ui((q) => q.tool), touch = ui((q) => q.touch), tab = ui((q) => q.tab); ui((q) => q.rev); const many = game.sim.order >= OPEN_WILD, all = many ? tabTools(tab) : toolsNow(), L = touch && !many ? [all[0]!, ...all.slice(9), ...all.slice(1, 9)] : all // 手機上新工具排前面，不用捲到底
+  return <>{many && <div className="tabs" role="tablist">{(['make', 'live', 'move', 'mark'] as Tab[]).map((k) => <button key={k} role="tab" aria-selected={k === tab} className={k === tab ? 'on' : ''} onClick={() => ui.setState({ tab: k })}>{t(`k.${k}`)}</button>)}</div>}<div className="dock" role="toolbar" aria-label={t('u.build')}>{L.map(({ tool: q, key }) => <button key={key || label(q)} className={same(tool, q) ? 'on' : ''} aria-pressed={same(tool, q)} onClick={() => game.setTool(same(tool, q) ? null : q)} title={q.k === 'bld' ? t(`n.${q.kind}`) : t('t.roadNote')}>{q.k === 'bld' ? <img src={`./a/u_${q.kind}.webp`} alt="" draggable={false} /> : <I n="road" s={36} />}<span className="nm">{label(q)}</span>{q.k === 'bld' && <Fee k={q.kind} />}{!touch && <kbd>{key}</kbd>}</button>)}
+    <button className={tool?.k === 'del' ? 'on' : ''} aria-pressed={tool?.k === 'del'} onClick={() => game.setTool(tool?.k === 'del' ? null : { k: 'del' })}><I n="del" s={34} /><span className="nm">{t('t.del')}</span>{!touch && <kbd>X</kbd>}</button></div></>
 }
+/** 造價：缺的材料標紅 */
+function Fee({ k }: { k: Kind }) { const c = game.sim.cost(k), L = (['ingot', 'tube'] as const).filter((i) => c[i]); return L.length ? <u className={L.some((i) => game.sim.stock[i] < c[i]) ? 'no' : ''}>{L.map((i) => <span key={i}><Ico i={i} s={16} />{c[i]}</span>)}</u> : null }
 function Acts() {
   const tool = ui((q) => q.tool), p = ui((q) => q.pending), touch = ui((q) => q.touch); ui((q) => q.rev); const un = game.sim.canUndo && <button className="p sq" onClick={() => game.undo()} aria-label={t('u.undo')}><I n="undo" /></button>, re = game.sim.canRedo && <button className="p sq" onClick={() => game.redo()} aria-label={t('u.redo')}><I n="redo" /></button>; if (!tool) return un || re ? <div className="acts">{un}{re}</div> : null
   return <div className="acts">{p && <span className={`p hint ${p.bad ? 'no' : ''}`}>{tm(p.m)}</span>}{un}{re}{game.canTurn() && <button className="p sq" onClick={() => game.turn()} aria-label={t('u.rot')} title={t('u.rot')}><I n="turn" /></button>}<button className="p" onClick={() => game.cancel()}>{t('u.cancel')}</button>{touch && tool.k !== 'road' && <button className="p yes" disabled={!p?.ok} onClick={() => game.commit()}>{tool.k === 'del' ? t('u.okDel') : tool.k === 'move' ? t('u.okMove') : t('u.okBuild')}</button>}</div>
@@ -47,7 +50,7 @@ function Links({ b }: { b: Bld }) {
   return <div className="links">{R(t('p.from'), I2)}{R(t('p.to'), O)}</div>
 }
 function Inspector() {
-  const sel = ui((q) => q.sel), adding = ui((q) => q.adding); ui((q) => q.rev); const s = game.sim, b = s.blds.get(sel); if (!b) return null; const work = b.kind !== 'hall' && b.kind !== 'house' && !dock(b), open = s.order >= OPEN_MT
+  const sel = ui((q) => q.sel), adding = ui((q) => q.adding); ui((q) => q.rev); const s = game.sim, b = s.blds.get(sel); if (!b) return null; const work = !!DEFS[b.kind].out, zn = s.zoneFor(b.id), open = s.order >= OPEN_MT
   const need = work ? ITEMS.filter((i) => s.cap(b, i) > 0) : [], outs = work ? ITEMS.filter((i) => s.makes(b, i)) : [], opts: (Craft | 'house')[] = b.kind === 'house' ? ['house'] : upper(b.kind).filter((k) => open || (k !== 'wire' && k !== 'cabin')), cost = FLOOR_TUBES * s.lows(b.id).length, poor = s.stock.tube < cost, all = s.members(b.id), plant = s.recipe(b.id), tall = plant ? [b] : all, lowest = Math.min(...tall.map((q) => q.floors.length)), highest = Math.max(...tall.map((q) => q.floors.length)), cut = s.issues().find((q) => q.b === b.id), nm = (id: number) => `@b.${s.blds.get(id)?.kind}`, road = s.access(b).length > 0, grp = s.group(b.id), name = grp ? t(`c.${grp.shape}`) : bn(b.kind)
   return <div className="p insp" aria-label={bn(b.kind)}>
     <header><b>{highest > 1 && !plant ? t('p.floors', { b: name, n: highest }) : name}</b><button onClick={() => game.select(0)} aria-label={t('u.close')}><I n="x" /></button></header>
@@ -63,7 +66,8 @@ function Inspector() {
     {b.kind === 'station' && <Station b={b} />}{b.kind === 'depot' && <Depot b={b} />}
     <Links b={b} />
     <Fuse />
-    {b.kind !== 'hall' && !dock(b) && lowest < MAXF && (adding && opts.length > 1 ? <div className="pick" role="group" aria-label={t('p.pick', { n: FLOOR_TUBES })}><b>{t('p.pick', { n: FLOOR_TUBES })}</b><div className="recs">{opts.map((k) => <button key={k} onClick={() => game.addFloor(k)}><Ico i={DEFS[k].out!} />{bn(k)}</button>)}</div><button className="no2" onClick={() => ui.setState({ adding: false })}>{t('u.cancel')}</button></div> : <button className={`add ${poor ? 'poor' : ''}`} onClick={() => game.askFloor(opts.length > 1 ? null : opts[0]!)}><I n="up" s={18} />{plant ? t('x.floor', { b: `@b.${b.kind}` }) : t('p.add')}<span><Ico i="tube" s={20} />{poor ? `${s.stock.tube}/${cost}` : cost}</span></button>)}
+    {zn && <button className="no2" onClick={() => game.pickZone(zn.id)}><I n="zone" s={18} />{t('z.in', { z: zoneKey(zn) })}</button>}{!work && b.kind !== 'house' && b.kind !== 'hall' && !dock(b) && <p className="keys">{t(`n.${b.kind}`)}</p>}
+    {b.kind !== 'hall' && !dock(b) && opts.length > 0 && lowest < MAXF && (adding && opts.length > 1 ? <div className="pick" role="group" aria-label={t('p.pick', { n: FLOOR_TUBES })}><b>{t('p.pick', { n: FLOOR_TUBES })}</b><div className="recs">{opts.map((k) => <button key={k} onClick={() => game.addFloor(k)}><Ico i={DEFS[k].out!} />{bn(k)}</button>)}</div><button className="no2" onClick={() => ui.setState({ adding: false })}>{t('u.cancel')}</button></div> : <button className={`add ${poor ? 'poor' : ''}`} onClick={() => game.askFloor(opts.length > 1 ? null : opts[0]!)}><I n="up" s={18} />{plant ? t('x.floor', { b: `@b.${b.kind}` }) : t('p.add')}<span><Ico i="tube" s={20} />{poor ? `${s.stock.tube}/${cost}` : cost}</span></button>)}
     {work && need.length > 0 && <label className="chk"><input type="checkbox" checked={b.first} onChange={() => game.toggleFirst()} />{t('p.first')}</label>}
     {b.kind !== 'hall' && <footer><button onClick={() => game.moveSel()}>{t('p.move')}</button>{s.turns(b.kind) && <button onClick={() => game.turn()}>{t('u.rot')}</button>}{grp && <button onClick={() => game.splitSel()}>{t('p.split')}</button>}</footer>}
     {s.canMerge(b) && <button className="no2" onClick={() => game.mergeSel()}>{t('p.merge')}</button>}
@@ -81,6 +85,22 @@ function Fuse() {
         <p className="row">{t(fee.tube < 0 ? 'x.back' : 'x.cost')}<em>{(['ingot', 'tube'] as const).filter((i) => fee[i]).map((i) => <span key={i} className={`mini ${s.stock[i] < fee[i] ? 'no' : ''}`}><Ico i={i} s={22} />{Math.abs(fee[i])}</span>)}{!fee.ingot && !fee.tube && t('x.free')}</em></p><p className="keys">{bad ? tm(bad) : t('x.note')}</p><button className="add" disabled={!!bad} onClick={() => game.doFuse()}>{t('x.do')}</button></>}</div>
   })}</div>
 }
+/** 分區面板：沒選就列出全部，選了就看名稱、統計、地標和政策 */
+function Zones() {
+  const id = ui((q) => q.zone), map = ui((q) => q.zmap), sel = ui((q) => q.sel || q.land); ui((q) => q.rev); const s = game.sim, z = s.zone(id); if (sel || (!z && !map)) return null
+  if (!z) { const L = s.zones(); return <div className="p insp" aria-label={t('z.title')}><header><b>{t('z.title')}</b><button onClick={() => game.zoneMap(false)} aria-label={t('u.close')}><I n="x" /></button></header>
+    {L.length ? L.map((q) => <button key={q.id} className="zrow" onClick={() => game.pickZone(q.id, true)}><i style={{ background: hex(USES[q.use].color) }} /><span><strong>{t('z.show', { n: zoneKey(q) })}</strong><small>{t(`u.${q.use}`)}</small></span><em>{q.ids.length}</em></button>) : <p className="row">{t('z.none')}</p>}
+    <p className="keys">{t('z.how')}</p><p className="keys">{USE_IDS.map((u) => t('z.need', { z: `@u.${u}`, n: USES[u].need })).join(' · ')}</p></div> }
+  const st = s.zoneStats(z), pc = (v: number) => `${v >= 1 ? '+' : '−'}${Math.round(Math.abs(v - 1) * 100)}%`, prod = s.zoneProd(z), pace = s.zonePace(z), share = policyOf(z.policy).load ?? SHARE, make = ITEMS.filter((i) => st.make[i] > 0), mark = USES[z.use].mark
+  return <div className="p insp" aria-label={t(`u.${z.use}`)}><header><b><i className="dot" style={{ background: hex(USES[z.use].color) }} />{t(`u.${z.use}`)}</b><button onClick={() => game.select(0)} aria-label={t('u.close')}><I n="x" /></button></header>
+    <input key={z.id} className="zname" maxLength={16} defaultValue={z.name} placeholder={t('z.show', { n: zoneKey({ ...z, name: '' }) })} aria-label={t('z.name')} onBlur={(e) => game.setZone({ name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+    <p className="row">{t('z.count', { n: z.ids.length })}{z.use === 'res' && <em>{t('z.folk', { n: st.folk })}</em>}{z.use === 'log' && <em>{t('z.vans', { n: st.vans })}</em>}</p>
+    {make.length > 0 && <p className="row wrap">{t('z.make')}{make.map((i) => <span key={i} className="mini"><Ico i={i} s={24} />{Math.round(st.make[i] * 10) / 10}</span>)}</p>}
+    <p className="keys">{[...(z.use === 'res' ? [t('z.pace', { n: pc(pace) })] : z.use === 'log' ? [t('z.vpace', { n: pc(pace) })] : [t('z.prod', { n: pc(prod) }), ...(share ? [t('z.load', { n: share })] : [])])].join(' · ')}</p>
+    {z.mark ? <p className="row"><img src={thumb(mark)} width={40} height={32} alt="" draggable={false} />{t('z.mark', { b: `@b.${mark}` })}<em><I n="ok" s={18} /></em></p> : <><p className="keys">{t(`n.${mark}`)}</p><button className="add" onClick={() => game.buildMark()}><img src={thumb(mark)} width={34} height={28} alt="" draggable={false} />{t('z.build', { b: `@b.${mark}` })}<span>{(['ingot', 'tube'] as const).map((i) => { const c = s.cost(mark)[i]; return <span key={i} className={s.stock[i] < c ? 'no' : ''}><Ico i={i} s={20} />{c}</span> })}</span></button></>}
+    <div className="pol" role="radiogroup" aria-label={t('z.policy')}><b>{t('z.policy')}</b>{policiesOf(z.use).map((p) => <button key={p.id} role="radio" aria-checked={z.policy === p.id} className={z.policy === p.id ? 'on' : ''} onClick={() => game.setZone({ policy: p.id })}><strong>{t(`y.${p.id}`)}</strong><small>{t(`yn.${p.id}`)}</small></button>)}</div></div>
+}
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`
 /** 還沒開墾的地：有什麼資源、要多少材料 */
 function Land() {
   const l = ui((q) => q.land); ui((q) => q.rev); if (!l) return null; const s = game.sim, k = l - 1, v = s.geo.vein(ckx(k), cky(k)), f = s.landFee(), e = s.canOpen(k)
@@ -90,7 +110,7 @@ function Land() {
 }
 function Depot({ b }: { b: Bld }) {
   const s = game.sim, bags = (g: typeof b.inv) => ITEMS.filter((i) => g[i] > 0).map((i) => <span key={i} className="mini"><Ico i={i} s={24} />{g[i]}</span>), up = bags(b.up), inv = bags(b.inv), D = s.depots(), mates = D.filter((d) => d !== b && s.joined(b, d)).length, out = s.vans.filter((c) => c.van === b.id && c.st !== 'idle').length
-  return <><p className="row">{t('p.vans')}<em>{t('p.vansN', { n: out, m: VANS, c: VAN_LOAD })}</em></p><p className="row wrap">{t('p.ship')}{up.length ? up : <em>{t('p.none')}</em>}</p><p className="row wrap">{t('p.give')}{inv.length ? inv : <em>{t('p.none')}</em>}</p>{mates ? <p className="keys">{t('p.mates', { n: mates })}</p> : <p className="warn">{t('p.alone')}</p>}</>
+  return <><p className="row">{t('p.vans')}<em>{t('p.vansN', { n: out, m: VANS, c: s.vanLoad(b) })}</em></p><p className="row wrap">{t('p.ship')}{up.length ? up : <em>{t('p.none')}</em>}</p><p className="row wrap">{t('p.give')}{inv.length ? inv : <em>{t('p.none')}</em>}</p>{mates ? <p className="keys">{t('p.mates', { n: mates })}</p> : <p className="warn">{t('p.alone')}</p>}</>
 }
 function Station({ b }: { b: Bld }) {
   const s = game.sim, l = s.lineOf(b.id), far = b.x < -5, bags = (g: typeof b.inv) => ITEMS.filter((i) => g[i] > 0).map((i) => <span key={i} className="mini"><Ico i={i} s={24} />{g[i]}</span>); if (!l) return <p className="warn">{t(far ? 'p.stFar' : 'p.stHere')}</p>
@@ -140,8 +160,8 @@ export function App() {
     {s.ready && !s.intro && <div className={`hud ${s.touch ? 'touch' : ''}`}>
       <div className="tl"><Top /><Order /></div>
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
-        <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.order >= OPEN_MT && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.order >= OPEN_WILD && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
-      <Inspector /><Land /><div className="bot"><Acts /><Dock /></div></div>}
+        <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.order >= OPEN_MT && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.order >= OPEN_MT && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.sim.order >= OPEN_WILD && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
+      <Inspector /><Land /><Zones /><div className="bot"><Acts /><Dock /></div></div>}
     {!s.finale && <Reward />}{s.debug && <Debug />}
     <Menu />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }

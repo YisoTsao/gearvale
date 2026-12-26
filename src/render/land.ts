@@ -1,5 +1,6 @@
 import { BufferImageSource, Container, Geometry, GlProgram, Graphics, type ImageSource, Mesh, Shader, UniformGroup } from 'pixi.js'
 import { CH, WX, WY, ck, xOf, yOf, ckAt } from '../sim/map'
+import { DEFS } from '../sim/data'
 import type { Geo } from '../sim/geo'
 import type { Bld, Sim } from '../sim/sim'
 /** 新大陸的地面：整片只畫一次。每格的地形值放在一張小圖裡，由著色器內插出平滑的河岸和礦脈，任何縮放都清楚 */
@@ -58,7 +59,7 @@ export function farChunk(s: Sim, k: number, L: Bld[], road: number[], px: (x: nu
   const g = new Graphics(), quad = (x0: number, y0: number, x1: number, y1: number, z: number, c: number) => g.poly([...px(x0, y0, z), ...px(x1, y0, z), ...px(x1, y1, z), ...px(x0, y1, z)]).fill(c)
   for (const i of road) if (ckAt(xOf(i), yOf(i)) === k) { const x = xOf(i), y = yOf(i); quad(x, y, x + 1, y + 1, 0, 0xe6d8b6) }
   for (const b of [...L].sort((p, q) => p.x - p.y - q.x + q.y)) {
-    const h = b.kind === 'hall' ? 3 : b.kind === 'mine' || b.kind === 'copper' ? 1.6 + b.floors.length * 0.4 : 0.6 + b.floors.length * 0.92, w = s.group(b.id), c = w && s.recipe(b.id) ? HOUSE[w.v & 3]! : b.kind === 'house' ? HOUSE[(w?.v ?? b.v) & 3]! : (ROOF[b.kind] ?? 0xc6a15b), a = 0.08, x0 = b.x + a, y0 = b.y + a, x1 = b.x + b.n - a, y1 = b.y + b.n - a
+    const h = b.kind === 'hall' ? 3 : DEFS[b.kind].top ? DEFS[b.kind].top! * 0.62 : b.kind === 'mine' || b.kind === 'copper' ? 1.6 + b.floors.length * 0.4 : 0.6 + b.floors.length * 0.92, w = s.group(b.id), c = w && s.recipe(b.id) ? HOUSE[w.v & 3]! : b.kind === 'house' ? HOUSE[(w?.v ?? b.v) & 3]! : (ROOF[b.kind] ?? 0xc6a15b), a = 0.08, x0 = b.x + a, y0 = b.y + a, x1 = b.x + b.n - a, y1 = b.y + b.n - a
     g.poly([...px(x0, y0, 0), ...px(x1, y0, 0), ...px(x1, y0, h), ...px(x0, y0, h)]).fill(0xf4e8cf); g.poly([...px(x1, y0, 0), ...px(x1, y1, 0), ...px(x1, y1, h), ...px(x1, y0, h)]).fill(0xd6c4a2); const r = h + 0.45
     g.poly([...px(x0, y0, h), ...px(x1, y0, h), ...px(x1, (y0 + y1) / 2, r), ...px(x0, (y0 + y1) / 2, r)]).fill(c); g.poly([...px(x0, y1, h), ...px(x1, y1, h), ...px(x1, (y0 + y1) / 2, r), ...px(x0, (y0 + y1) / 2, r)]).fill(dim(c, 0.86)); g.poly([...px(x1, y0, h), ...px(x1, y1, h), ...px(x1, (y0 + y1) / 2, r)]).fill(0xe2d2b2);
   } return g

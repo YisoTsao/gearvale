@@ -25,5 +25,7 @@ export const RECIPES: Recipe[] = [
   { id: 'house.square', kind: 'house', shape: 'square', look: 'square', priority: 10, level: true },
   { id: 'house.block', kind: 'house', shape: '*', look: 'block', priority: 0, level: false },
 ]
+/** 一棟大房子最多由幾棟融合；再多就分成下一棟，保持街區的樣子。0 是不限制 */
+export const MAX_LOTS = 12
 /** 會自動融合的建築種類 */
 export const MERGES = new Set<Kind>(RECIPES.map((r) => r.kind))
