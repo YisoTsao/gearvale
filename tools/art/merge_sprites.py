@@ -11,7 +11,20 @@ import town_sprites as TS
 TS.only=ARG; meta.clear(); go.hide_render=True
 IN=.08 # 外牆退縮，和單棟民宅一樣
 # 牆、屋頂、百葉窗、門、柱子、門廊屋頂
-ST=dict(pairA=('wA','roofT','roofT','teal','timber','roofT'),pairB=('wC','roofY','mustD','roofB','white','roofY'),row=('wA','roofB','teal','red','white','roofG'),corner=('wE','roofB','roofB','mustD','white','roofB'),square=('wY','roofG','teal','red','white','roofG'),blockA=('wD','roofP','roofP','teal','white','roofP'),blockB=('wB','roofT','teal','mustD','white','teal'))
+# 屋頂用中性色，另外拍一張只有屋頂的遮罩；遊戲再依整群的顏色染色，所以四種顏色共用同一組圖
+M('roofN','#D6D2CC',.68,noise=.08)
+def flat(n,v):
+    m=bpy.data.materials.new(n); m.use_nodes=True; t=m.node_tree; t.nodes.clear(); e=t.nodes.new('ShaderNodeEmission'); e.inputs[0].default_value=(v,v,v,1); t.links.new(e.outputs[0],t.nodes.new('ShaderNodeOutputMaterial').inputs[0]); return m
+MASK=(flat('maskOff',0),flat('maskOn',1))
+def masked(L,*a): # 正常拍一張，再把材質換成黑白拍一張 名稱_m
+    M2=[]
+    for o in L:
+        if not o.visible_camera: continue
+        c=o.data.copy(); q=o.copy(); q.data=c
+        for i,m in enumerate(c.materials): c.materials[i]=MASK[m.name.startswith('roofN')]
+        M2.append(q)
+    n,*k=a; shot(L,n,*k); [bpy.context.scene.collection.objects.link(q) for q in M2]; sm=sc.cycles.samples; sc.cycles.samples=16; shot(M2,n+'_m',*k); sc.cycles.samples=sm
+ST=dict(pair=('wA','roofN','teal','teal','timber','roofN'),row=('wA','roofN','teal','red','white','roofN'),corner=('wE','roofN','teal','mustD','white','roofN'),square=('wY','roofN','teal','red','white','roofN'),block=('wD','roofN','teal','red','white','roofN'))
 SIDE=[(1,0),(0,1),(-1,0),(0,-1)] # 和遊戲的 DX、DY 同順序
 def face(b,cx,cy,s): b.X=Matrix.Translation((cx,cy,0))@Matrix.Rotation((s+1)*PI/2,4,'Z') # 之後都當成朝 -Y 的牆來畫
 def slab(b,S,U,d,z,h,mat):
@@ -52,16 +65,16 @@ def gable(b,x,y,s,w,h,wm,rm,z=0,dep=.9,w2=.34):
 def pair(k): # 雙拼：一條長屋脊，中間一座共用的大山牆
     wm,rm,sh,*_=ST[k]; S={(0,0),(1,0)}; g,u,r=B(),B(),B(); walls(g,S,2,k,1); walls(u,S,2,k,0)
     for s,y in((3,.055),(1,1.945)): shared_balcony(u,2,y,s,1.7)
-    if k=='pairA': face(g,1,1,3); ivy(g,-.62,-.92,.15,.8,'y',5); g.X=Matrix(); ivy(u,.42,.05,0,.6,'y',6)
+    if k=='pair': face(g,1,1,3); ivy(g,-.62,-.92,.15,.8,'y',5); g.X=Matrix(); ivy(u,.42,.05,0,.6,'y',6)
     h=.9; r.prism(2,1,0,3.88,1.88,h,rm,'X',.15)
     for v in(-1,1):
-        x=2+v*2.1; r.prism(x,1,0,.05,1.8,h*.84,wm,'X',0); face(r,x,1,0 if v>0 else 2); win(r,0,-.03,.16,'y',.26,.28,'glassW',None); [beam(r,(q*.62,-.04,.03),(0,-.04,h*.68),.05,'timber' if k=='pairA' else 'white') for q in(-1,1)]; r.X=Matrix(); chim(r,2+v*1.35,1.28,h*.45,h*.85)
+        x=2+v*2.1; r.prism(x,1,0,.05,1.8,h*.84,wm,'X',0); face(r,x,1,0 if v>0 else 2); win(r,0,-.03,.16,'y',.26,.28,'glassW',None); [beam(r,(q*.62,-.04,.03),(0,-.04,h*.68),.05,'timber' if k=='pair' else 'white') for q in(-1,1)]; r.X=Matrix(); chim(r,2+v*1.35,1.28,h*.45,h*.85)
     for s,y in((3,.1),(1,1.9)): gable(r,2,y,s,1.12,.52,wm,rm,.0)
     for v in(-1,1): dorm(r,2+v*1.22,.36,.16,.42,rm,wm)
     b=r; b.cyl(2,1,h+.28,.02,.34,'must',seg=6,bev=0); b.sph(2,1,h+.64,.05,'must'); b.box(2.13,1,h+.5,.22,.02,.13,'red',.004)
     return S,g,u,r
 def row(): # 聯排：三戶各有顏色，山牆朝街，戶與戶之間有防火牆
-    W=('wD','wA','wC'); R=('roofB','roofT','roofY'); S={(0,0),(1,0),(2,0)}; g,u,r=B(),B(),B(); f=lambda i,j:W[i]; walls(g,S,2,'row',1,f); walls(u,S,2,'row',0,f)
+    W=('wD','wA','wC'); R=('roofN',)*3; S={(0,0),(1,0),(2,0)}; g,u,r=B(),B(),B(); f=lambda i,j:W[i]; walls(g,S,2,'row',1,f); walls(u,S,2,'row',0,f)
     for i in range(3):
         x=2*i+1; h=(1.0,1.28,1.0)[i]; r.prism(x,1,0,1.96,1.86,h,R[i],'Y',.0); r.box(x,1,-.02,2.0,2.04,.06,'white',.01)
         for s,y,q in((3,.075,-1),(1,1.925,1)):
@@ -69,7 +82,7 @@ def row(): # 聯排：三戶各有顏色，山牆朝街，戶與戶之間有防�
             for v in range(5): t=(v+.5)/5; [r.box(x+w*(1-t)*.98,y,h*t-.02,.26,.16,.2,'white',.012) for w in(-1,1)] # 階梯山牆
             r.box(x,y,h-.04,.3,.17,.24,'white',.012); r.sph(x,y,h+.26,.06,'must')
         face(u,x,1,3)
-        if i==1: u.box(0,-1.02,.1,.9,.3,.7,'white',.03); [u.box((v-1)*.28,-1.18,.24,.23,.03,.44,'glassW',.01) for v in range(3)]; u.box(0,-1.03,.8,1.0,.38,.07,'roofT',.02); u.box(0,-1.02,.02,.7,.22,.1,'white',.02)
+        if i==1: u.box(0,-1.02,.1,.9,.3,.7,'white',.03); [u.box((v-1)*.28,-1.18,.24,.23,.03,.44,'glassW',.01) for v in range(3)]; u.box(0,-1.03,.8,1.0,.38,.07,'teal',.02); u.box(0,-1.02,.02,.7,.22,.1,'white',.02)
         else: rail(u,1.5,.945,.02,.3)
         u.X=Matrix()
     for x in(2,4): r.box(x,1,0,.14,1.9,.42,'white',.012); r.box(x,1,.4,.2,1.96,.06,'stoneL',.01); chim(r,x,1.2,.4,.95,s=.3)
@@ -110,7 +123,7 @@ def split(me,co_,no): # 沿平面切成兩半
     for sgn in(1,-1):
         bm=bmesh.new(); bm.from_mesh(me); bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=co_,plane_no=[sgn*v for v in no],clear_outer=True); m=me.copy(); bm.to_mesh(m); bm.free(); out.append(m)
     return out
-def piece(me,S,c,U,name,top):
+def piece(me,S,c,U,name,top,roof=False):
     # 接縫往前面那一塊多留一點，疊起來才不會露出細縫
     if not name.startswith(ARG): return
     x,y=(c[0]+.5)*U,(c[1]+.5)*U; me=me.copy(); me.transform(Matrix.Translation((-x,-y,0))); rest=[]
@@ -120,7 +133,7 @@ def piece(me,S,c,U,name,top):
     L=[put(me,0,0)]
     for o in rest:
         if len(o.polygons): q=put(o,0,0); q.visible_camera=False; L.append(q)
-    T=top*.866; ex=.7; w=int((U*1.4142+ex)*PPU); h=int((U*.7071+.75+T)*PPU); shot(L,name,w,h,0,T/2)
+    T=top*.866; ex=.7; w=int((U*1.4142+ex)*PPU); h=int((U*.7071+.75+T)*PPU); (masked if roof else shot)(L,name,w,h,0,T/2)
 def build(name,fn):
     if not (name.startswith(ARG) or ARG.startswith(name)): return
     S,*L=fn(); L=[b.mesh('m') for b in L]; seen=set()
@@ -133,7 +146,7 @@ def build(name,fn):
         X=Matrix.Translation(((0,2,2,0)[r],(0,0,2,2)[r],0))@Matrix.Translation((-2*mx,-2*my,0))@Matrix.Rotation(r*PI/2,4,'Z') # 轉過之後格子的左下角換了一個，補一格回來
         for me,lv,top in zip(L,'gur',(FH+.1,FH,2.7)):
             m=me.copy(); m.transform(X)
-            for c in sorted(T): piece(m,T,c,2,f'{name}{r}_{c[0]}{c[1]}{lv}',top)
+            for c in sorted(T): piece(m,T,c,2,f'{name}{r}_{c[0]}{c[1]}{lv}',top,lv=='r')
 def deco(i): # 街屋平屋頂上的東西
     b=B()
     if i==0: b.box(0,0,0,.44,.3,.12,'timber',.01); [b.sph((v-2)*.09,(v%2-.5)*.12,.15,.075,('lf','red','lf2','white','must')[v],ico=1,jit=.1,seed=v) for v in range(5)]
@@ -147,15 +160,15 @@ def deco(i): # 街屋平屋頂上的東西
         if i==6: rtree(b,.3,.24,.05,.62); rtree(b,-.32,-.2,.05,.54,'lf2'); b.box(-.26,.26,.05,.1,.3,.09,'wood',.01)
         else: [b.sph(q*(.24+.1*(v%2)),(v-3)*.13,.09,.06,('red','lf','white','must','pink','lf','white')[v],ico=1,jit=.1,seed=v) for q in(-1,1) for v in range(7)]
     return b.mesh('dc')
-for k in('pairA','pairB'): build(k,lambda k=k:pair(k))
+build('pair',lambda:pair('pair'))
 build('row',row); build('corner',corner); build('square',square)
 # 模組化街屋：以一格為單位，八個鄰格決定造型
-for k in 'AB' if 'k'.startswith(ARG[:1]) else '':
+for k in ('',) if 'k'.startswith(ARG[:1]) else ():
     ALL=[(a,c) for a in(-1,0,1) for c in(-1,0,1) if (a,c)!=(0,0)]; bits=[(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)]
     for m in range(256): # 角落只有在兩邊都相連時才算
         N={c for i,c in enumerate(bits) if m>>i&1}
         if any(a and c and (a,c) in N and not((a,0) in N and (0,c) in N) for a,c in N): continue
-        S=N|{(0,0)}; b=B(); courses(b,S,1,ST['block'+k][1],h=.5,D=.3,n=5); slab(b,S,1,.33,.45,.17,'slate'); piece(b.mesh('k'),S,(0,0),1,f'k{k}_r{m}',.62)
+        S=N|{(0,0)}; b=B(); courses(b,S,1,ST['block'+k][1],h=.5,D=.3,n=5); slab(b,S,1,.33,.45,.17,'slate'); piece(b.mesh('k'),S,(0,0),1,f'k{k}_r{m}',.62,True)
     for gnd in(1,0): # 牆：看得到的只有 +X（1）和 -Y（2）；4、8 是左端與後端的外角
         for m in range(16):
             x,y,l,n=m&1,m&2,m&4,m&8
@@ -175,7 +188,7 @@ for k,(wm,rm,sh,dm,pm,pr) in ST.items():
             b=B(); face(b,0,0,s); H=.5-IN
             if d: door(b,0,H,dm,.4,pr); lampw(b,.34,-H,.72)
             else: win(b,0,-H,.37,'y',.32,.4,'glassW',sh); flowers(b,0,-H-.13,.27,.48)
-            b.X=Matrix(); w=B(); w.box(0,0,.1,1-2*IN,1-2*IN,FH,wm,0); q=put(w.mesh('w'),0,0); q.visible_camera=False; shot([put(b.mesh('o'),0,0),q],f'o_{k}{s}{"wd"[d]}',150,170,0,.45)
+            b.X=Matrix(); w=B(); w.box(0,0,.1,1-2*IN,1-2*IN,FH,wm,0); q=put(w.mesh('w'),0,0); q.visible_camera=False; (masked if d else shot)([put(b.mesh('o'),0,0),q],f'o_{k}{s}{"wd"[d]}',150,170,0,.45)
 # 單棟民宅轉向（0 是原本的圖）
 for k in('h0','h1','h2','h3'):
     for r in(1,2,3):

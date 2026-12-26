@@ -104,9 +104,34 @@ describe('畫面', () => {
 
 describe('速度', () => {
   it('10000 棟的邏輯世界：蓋一棟只重算碰得到的建築群', () => {
-    const N = 512, grid = new Int32Array(N * N), B = new Map<number, Lot>(), land = { at: (x: number, y: number) => (x < 0 || y < 0 || x >= N || y >= N ? 0 : grid[y * N + x]!), get: (i: number) => B.get(i) }, c = new Clusters(land), add = (id: number, x: number, y: number) => { B.set(id, { id, kind: 'house', x, y, n: 2, floors: [1], rot: 0, solo: false }); for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) grid[(y + j) * N + x + i] = id }
+    const N = 512, grid = new Int32Array(N * N), B = new Map<number, Lot>(), land = { at: (x: number, y: number) => (x < 0 || y < 0 || x >= N || y >= N ? 0 : grid[y * N + x]!), get: (i: number) => B.get(i) }, c = new Clusters(land), add = (id: number, x: number, y: number) => { B.set(id, { id, kind: 'house', x, y, n: 2, floors: [1], rot: 0, solo: false, v: 0 }); for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) grid[(y + j) * N + x + i] = id }
     let id = 1; for (let by = 0; id <= 10000; by++) for (let bx = 0; bx < 72 && id <= 10000; bx++) for (const [i, j] of [[0, 0], [1, 0], [0, 1]] as const) if (id <= 10000) add(id++, bx * 7 + i * 2, by * 7 + j * 2)
     const t = performance.now(); c.update(B.keys()); const full = performance.now() - t; expect(c.all.size).toBe(3333); let worst = 0, sum = 0; for (let k = 0; k < 500; k++) { const b = B.get(1 + ((k * 3 * 17) % 9990))!, x = Math.floor(b.x / 7) * 7 + 2, y = Math.floor(b.y / 7) * 7 + 2; if (land.at(x, y)) continue; add(id, x, y); c.update([id]); sum += c.ms; worst = Math.max(worst, c.ms); expect(c.touched).toBeLessThanOrEqual(4); id++ }
     console.log(`10000 棟全部分群 ${full.toFixed(1)} ms；新增一棟平均 ${((sum / 500) * 1000).toFixed(1)} µs，最久 ${worst.toFixed(2)} ms`); expect(doors([B.get(1)!], land, () => false).length).toBe(1)
   })
+})
+
+describe('顏色、整棟操作', () => {
+  it('新蓋的民宅跟著旁邊那一棟的顏色，拆分後也不變', () => { for (let v = 0; v < 4; v++) { const s = rich(), [a] = homes(s, [[0, 0]]); a!.v = v; const [b, c] = homes(s, [[1, 0], [1, 1]]); expect([b!.v, c!.v, s.group(a!.id)!.v]).toEqual([v, v, v]); s.split(a!.id); expect([a!.v, b!.v]).toEqual([v, v]) } })
+  it('搬過去的民宅換成那一群的顏色，復原後變回來；預覽的顏色和結果一樣', () => { const s = rich(), [a] = homes(s, [[0, 0]]), b = put(s, 'house', 34, 30); a!.v = 1; b.v = 2; const to = { id: b.id, x: 30, y: 22, rot: 0 }; expect(s.preview([{ ...b, ...to }])!.c.v).toBe(1); s.relocate([to]); expect([b.v, s.group(b.id)!.v]).toEqual([1, 1]); s.undo(); expect(b.v).toBe(2); const q = put(s, 'house', 20, 30); q.v = 3; s.relocate([{ id: a!.id, x: 22, y: 30, rot: 0 }]); expect(s.group(q.id)!.v).toBe(3) })
+  it('加高、拆頂樓、拆除、轉向都是整棟一起，也一次復原', () => {
+    const s = rich(), [a, b, c] = homes(s, L3), n = s.carriers.length, t = s.stock.tube, f = () => [a, b, c].map((q) => q!.floors.length); expect(s.raiseAll(b!.id)).toBeNull(); expect([f(), s.carriers.length, s.stock.tube]).toEqual([[2, 2, 2], n + 6, t - 18]); s.undo(); expect([f(), s.carriers.length, s.stock.tube]).toEqual([[1, 1, 1], n, t]); s.redo()
+    s.addFloor(a!.id, 'house'); s.raiseAll(c!.id); expect(f()).toEqual([3, 3, 3]); expect(s.raiseAll(a!.id)!.k).toBe('e.maxFloor'); s.lowerAll(a!.id); expect(f()).toEqual([2, 2, 2]); s.stock.tube = 17; expect(s.raiseAll(a!.id)).toMatchObject({ k: 'e.short.tube' }); expect(f()).toEqual([2, 2, 2]); s.stock.tube = 500
+    expect(s.rotateAll(a!.id)).toBeNull(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); expect(s.removeAll(a!.id)).toBeNull(); expect(s.blds.has(a!.id) || s.blds.has(c!.id)).toBe(false); s.undo(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); sound(s)
+  })
+  it('不能拆光所有民宅：整棟都留著', () => { const s = Sim.fresh(); for (const b of [...s.blds.values()]) if (b.kind === 'house' && b.x === 12) s.remove(b.id); const [a, b] = [...s.blds.values()].filter((q) => q.kind === 'house'); s.stock.ingot = 99; const [p] = homes(s, [[0, 0], [1, 0]]); s.remove(a!.id); s.remove(b!.id); expect(s.removeAll(p!.id)!.k).toBe('e.lastHouse'); expect(shape(s, p!.id)![0]).toBe('pair'); sound(s) })
+  it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_.*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
+})
+
+describe('派人搭纜車', () => {
+  const both = () => { const s = rich(); s.order = 6; put(s, 'station', 2, 20); road(s, [4, 21], [9, 19]); put(s, 'station', -23, 12); return s }
+  it('兩邊都要接街道才派得過去', () => { const s = both(); expect(s.send(s.lines[0]!)!.k).toBe('e.goHill'); s.addRoad([idx(-20, 12), idx(-19, 12)]); expect(s.send(s.lines[0]!)).toBeNull(); expect(s.recall(s.lines[0]!)).toBeNull(); expect(s.recall(s.lines[0]!)!.k).toBe('e.goBack') })
+  it('搭車過河，在山上搬貨，叫得回來，存檔也記得', () => {
+    const s = both(), n = s.carriers.length, l = s.lines[0]!; s.addRoad(Array.from({ length: 9 }, (_, i) => idx(-20 + i, 12))); const c = put(s, 'copper', -28, 12); s.addRoad([...Array.from({ length: 5 }, (_, i) => idx(-24 - i, 11)), ...Array.from({ length: 5 }, (_, i) => idx(-23 + i, 11))]); s.send(l); s.send(l); const who = s.crew(l); let rode = 0; for (let i = 0; i < 90 * 20; i++) { s.step(); if (l.cabs.some((q) => q.who)) rode++ }
+    expect(rode).toBeGreaterThan(20); expect(who.every((q) => xOf(q.b) < -5)).toBe(true); expect(s.carriers.length).toBe(n); run(s, 90); expect(s.order * 40 + s.got).toBeGreaterThan(6 * 40 + 8); expect(c.x).toBe(-28)
+    const o = Sim.load(JSON.parse(JSON.stringify(s.save())) as Save); expect(o.crew(o.lines[0]!).length).toBe(2); expect(o.crew(o.lines[0]!).every((q) => xOf(q.b) < -5)).toBe(true)
+    s.recall(l); s.recall(l); run(s, 120); expect(s.carriers.every((q) => xOf(q.b) >= 0)).toBe(true); expect(s.carriers.length).toBe(n)
+  })
+  it('人在車上或山上時拆掉車站：全部平安回家', () => { for (const sec of [6, 12, 20, 30, 60]) { const s = both(), n = s.carriers.length; s.addRoad([idx(-20, 12)]); s.send(s.lines[0]!); run(s, sec); s.remove(s.lines[0]!.b); expect(s.carriers.length).toBe(n); expect(s.carriers.every((q) => !q.post && q.st !== 'ride' && xOf(q.b) >= 0)).toBe(true); s.undo(); run(s, 20); sound(s) } })
+  it('小鎮至少留 2 位', () => { const s = both(); s.addRoad([idx(-20, 12)]); const n = s.carriers.length; let k = 0; while (!s.send(s.lines[0]!)) k++; expect(k).toBe(n - 2) })
 })

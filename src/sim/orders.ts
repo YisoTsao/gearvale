@@ -18,5 +18,5 @@ export const ORDERS: Order[] = [
   { item: 'tube', n: 30, steps: [{ ok: (s) => s.rate('tube') >= 20, live: true }] },
   { item: 'copper', n: 40, steps: [{ ok: (s) => [...s.blds.values()].some((b) => b.kind === 'station' && b.x > -5 && s.access(b).length > 0) }, { ok: (s) => s.lines.length > 0 }, { ok: (s) => s.ready('copper') }] },
   { item: 'wire', n: 36, steps: [{ ok: (s) => s.fed('wire') }, { ok: (s) => s.rate('wire') >= 10, live: true }] },
-  { item: 'cabin', n: 12, steps: [{ ok: (s) => s.fed('cabin') }, { ok: (s) => [...s.blds.values()].some((b) => b.kind === 'house' && b.x < -5) }, { ok: (s) => s.rate('cabin') >= 4, live: true }] },
+  { item: 'cabin', n: 12, steps: [{ ok: (s) => s.fed('cabin') }, { ok: (s) => [...s.blds.values()].some((b) => b.kind === 'house' && b.x < -5) || s.carriers.some((c) => c.post) }, { ok: (s) => s.rate('cabin') >= 4, live: true }] },
 ]

@@ -84,16 +84,20 @@ export class Game {
   /** 手上的東西能不能轉向 */
   canTurn() { const t = ui.getState().tool; return t?.k === 'move' ? t.ids.length > 1 || t.ids.every((i) => { const b = this.sim.blds.get(i); return b && this.sim.turns(b.kind) }) : t?.k === 'bld' && this.sim.turns(t.kind) }
   /** 轉向：拿著建築就轉手上的，否則轉選取的那棟 */
-  turn() { const { tool, sel } = ui.getState(); if (tool) { if (this.canTurn()) { this.rot = (this.rot + 1) & 3; sound.play('tick'); this.refresh() } } else if (sel) { const e = this.sim.rotate(sel); this.act(e); if (!e) sound.play('tick') } }
-  /** 拿起一棟或整群，點到新位置才會真的搬 */
-  moveSel(all: boolean) { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; if (b.kind === 'hall') { this.fail(msg('e.hallMove')); return } this.setTool({ k: 'move', ids: (all && this.sim.group(b.id)?.ids) || [b.id] }) }
+  turn() { const { tool, sel } = ui.getState(); if (tool) { if (this.canTurn()) { this.rot = (this.rot + 1) & 3; sound.play('tick'); this.refresh() } } else if (sel) { const e = this.sim.rotateAll(sel); this.act(e); if (!e) sound.play('tick') } }
+  /** 拿起來，點到新位置才會真的搬；融合後的民宅整棟一起搬 */
+  moveSel() { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; if (b.kind === 'hall') { this.fail(msg('e.hallMove')); return } this.setTool({ k: 'move', ids: this.sim.members(b.id).map((q) => q.id) }) }
   splitSel() { if (this.act(this.sim.split(ui.getState().sel), msg('t.split'))) sound.play('del') }
   mergeSel() { const id = ui.getState().sel; if (this.act(this.sim.merge(id))) { sound.play('build'); const g = this.sim.group(id); if (g) say('t.joined', { c: `@c.${g.shape}` }) } }
-  addFloor(k: FloorKind) { const b = this.sim.blds.get(ui.getState().sel); if (b && this.act(this.sim.addFloor(b.id, k), msg('t.floorUpCost', { b: `@b.${b.kind}`, n: b.floors.length, c: FLOOR_TUBES }))) { ui.setState({ adding: false }); sound.play('floor') } }
+  addFloor(k: FloorKind) { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; const L = this.sim.lows(b.id), home = b.kind === 'house'; if (this.act(home ? this.sim.raiseAll(b.id) : this.sim.addFloor(b.id, k), msg('t.floorUpCost', { b: this.label(b.id), n: L[0]!.floors.length, c: FLOOR_TUBES * L.length }))) { ui.setState({ adding: false }); sound.play('floor') } }
   /** 打開加層選單；鋼管不夠就說還缺多少 */
-  askFloor(one: FloorKind | null) { const e = this.sim.short('floor'); if (e) this.fail(e); else if (one) this.addFloor(one); else ui.setState({ adding: true }) }
-  dropFloor() { if (this.act(this.sim.dropFloor(ui.getState().sel), msg('t.removed'))) sound.play('del') }
-  removeSel() { const id = ui.getState().sel; if (this.act(this.sim.remove(id), msg('t.removed'))) { this.select(0); sound.play('del') } }
+  askFloor(one: FloorKind | null) { const e = this.sim.short('floor', this.sim.lows(ui.getState().sel).length); if (e) this.fail(e); else if (one) this.addFloor(one); else ui.setState({ adding: true }) }
+  dropFloor() { if (this.act(this.sim.group(ui.getState().sel) ? this.sim.lowerAll(ui.getState().sel) : this.sim.dropFloor(ui.getState().sel), msg('t.removed'))) sound.play('del') }
+  removeSel() { const id = ui.getState().sel; if (this.act(this.sim.removeAll(id), msg('t.removed'))) { this.select(0); sound.play('del') } }
+  /** 這棟叫什麼：融合後用整棟的名字 */
+  label(id: number) { const g = this.sim.group(id); return g ? `@c.${g.shape}` : `@b.${this.sim.blds.get(id)?.kind}` }
+  /** 從纜車站派人過河，或叫回來 */
+  crew(on: boolean) { const l = this.sim.lineOf(ui.getState().sel); if (l && this.act(on ? this.sim.send(l) : this.sim.recall(l), msg(on ? 't.sent' : 't.recalled'))) sound.play('tick') }
   toggleFirst() { const b = this.sim.blds.get(ui.getState().sel); if (b) { b.first = !b.first; this.bump() } }
   copySel() { const b = this.sim.blds.get(ui.getState().sel); if (b && b.kind !== 'hall') this.setTool({ k: 'bld', kind: b.kind }) }
   private refresh() {
@@ -168,7 +172,7 @@ export class Game {
       if (k === 'f3') { e.preventDefault(); this.scene.perf.toggle(); ui.setState({ debug: this.scene.perf.on }); return }
       if (s.intro || s.finale || s.menu || s.gate) { if (k === 'escape') ui.setState({ menu: false, finale: false }); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
-      if (k === 'escape') { if (s.adding) ui.setState({ adding: false }); else this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(true); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
+      if (k === 'escape') { if (s.adding) ui.setState({ adding: false }); else this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
       else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') this.hill(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })

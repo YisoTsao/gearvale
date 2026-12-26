@@ -8,7 +8,11 @@ def soft(im):  # 影子調淡、偏藍綠
 def save(im,n,q=90): im.save(A+n,quality=q,method=4); print(n,im.size,os.path.getsize(A+n)//1024,'KB')
 L=[]
 def add(n,im,ax,ay): bb=im.getchannel('A').point(lambda v:255*(v>4)).getbbox(); L.append((n,im.crop(bb),ax-bb[0],ay-bb[1]))
-for n,(w,h,ax,ay) in mt.items(): add(n,soft(Image.open(T+n+'.png')),ax,ay)
+def roof(n): # 屋頂染色層：中性色的屋頂，透明度取自遮罩；遊戲用 名稱~ 疊上去染色
+    a=np.asarray(Image.open(T+n+'.png').convert('RGBA')).copy(); m=np.asarray(Image.open(T+n+'_m.png').convert('RGBA')).astype('f4'); a[...,3]=(np.clip(m[...,0]/249,0,1)*(m[...,3]/255)*a[...,3]).round(); return Image.fromarray(a)
+for n,(w,h,ax,ay) in mt.items():
+    if n.endswith('_m'): im=roof(n[:-2]); im.getchannel('A').point(lambda v:255*(v>4)).getbbox() and add(n[:-2]+'~',im,ax,ay)
+    else: add(n,soft(Image.open(T+n+'.png')),ax,ay)
 for n,(w,h,ax,ay) in ms.items():
     if n[:6] in('t_leaf','t_pine','t_pink') and n not in mt: add(n,soft(Image.open(S+n+'.png')),ax,ay)
 IT=['ore','ingot','tube','gear','rubber','tire','bike','copper','wire','cabin']
