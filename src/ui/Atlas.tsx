@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ITEMS, TPS, isPort, type Item, type Kind, type Port as Mode } from '../sim/data'
 import { t, type Key } from '../i18n'
 import type { Bag, Bld } from '../sim/sim'
-import { AID, CITIES, CITY_IDS, MODES, PARTNERS, PARTNER_IDS, SETTLE, SLOTS, TOP, WONDER, isCity, posOf, reaches, type City, type CityId, type PartnerId, type Route, type Ship, type SiteId } from '../sim/world'
+import { AID, CITIES, CITY_IDS, MODES, PARTNERS, PARTNER_IDS, SETTLE, SLOTS, WONDER, isCity, posOf, reaches, type City, type CityId, type PartnerId, type Route, type Ship, type SiteId } from '../sim/world'
 import { tm } from '../i18n'
 import { I, Ico, thumb } from './App'
 import { game } from './game'
@@ -14,14 +14,6 @@ const secs = (n: number) => Math.max(1, Math.ceil(n / TPS))
 const Bags = ({ g }: { g: Bag }) => { const L = ITEMS.filter((i) => g[i] > 0); return L.length ? <>{L.map((i) => <span key={i} className="mini"><Ico i={i} s={22} />{g[i]}</span>)}</> : <em>{t('p.none')}</em> }
 /** 不在起始小鎮時，提醒玩家現在在哪一座城市 */
 export function CityTag() { ui((q) => q.rev); const w = game.world; return w.cities.length < 2 ? null : <button className="p ctag" onClick={() => game.atlas()}><I n="globe" s={18} />{vn(w.cur)}</button> }
-/** 委託都完成後，左上角改放發展階段的目標 */
-export function Goals({ open }: { open: boolean }) {
-  const w = game.world, G = w.goals(), end = w.phase >= WONDER.length
-  return <button className="p goal" onClick={() => ui.setState({ orderOpen: !open })} aria-expanded={open}><b><span className="ot">{t(`g.${w.stage}` as Key)}</span><em>{w.stage}/{TOP}</em></b><i className="bar"><i style={{ width: `${end ? 100 : (G.reduce((a, q) => a + q.now / q.goal, 0) / Math.max(1, G.length)) * 100}%` }} /></i>
-    {open && <><small className="say">{end ? t('r.max') : w.stage < TOP ? t('r.next', { s: `@g.${w.stage + 1}` }) : t('o.world')}</small>{!end && G.map((q, i) => { const ok = q.now >= q.goal; return <small key={i} className={`stp ${ok ? 'ok' : 'now'}`}><i>{ok ? <I n="ok" s={13} /> : i + 1}</i><span>{t(`q.${w.stage}.${i}` as Key)}{q.goal > 1 && !ok ? ` ${q.now}/${q.goal}` : ''}</span></small> })}</>}</button>
-}
-export function StageUp() { const n = ui((q) => q.stage); return n ? <div className="p banner" role="status"><small>{t('r.stage', { n })}</small><b>{t(`g.${n}` as Key)}</b><p><I n="plus" s={16} /><span>{t(`r.get${n}` as Key)}</span></p></div> : null }
-
 /** 一條航線現在怎麼樣 */
 function status(r: Route): string {
   const w = game.world, k = w.state(r), s = w.trip(r); if (k === 'go') return t('r.gone', { n: secs(s!.at - w.tick) }); if (k === 'back') return t('r.back', { n: secs(s!.end - w.tick) }); if (k === 'load') { const q = w.lot(r), b = w.city(r.from)!.sim.blds.get(r.port); return t('r.load', { a: Math.min(q.n, b?.up[q.item] ?? 0), b: q.n }) } return t(`r.${k}`)
@@ -34,7 +26,7 @@ function Line({ r, from }: { r: Route; from?: boolean }) {
 /** 港站面板：待運、送達、這一站的航線 */
 export function Port({ b }: { b: Bld }) {
   const w = game.world, R = w.routes.filter((r) => r.from === w.cur && r.port === b.id)
-  return <><p className="row wrap">{t('r.ready')}<Bags g={b.up} /></p><p className="row wrap">{t('r.stock')}<Bags g={b.inv} /></p><p className="keys">{t('r.cap', { n: MODES[b.kind as Mode].cap })}</p>{R.length ? R.map((r) => <Line key={r.id} r={r} />) : <p className="row">{t('r.noRoute')}</p>}{R.length < SLOTS && <button className="add" onClick={() => game.atlas(true, b.id)}><I n="globe" s={20} />{t('r.new')}<span>{R.length}/{SLOTS}</span></button>}</>
+  return <><p className="row wrap">{t('r.ready')}<Bags g={b.up} /></p><p className="row wrap">{t('r.stock')}<Bags g={b.inv} /></p><p className="keys">{t('r.cap', { n: w.capOf(b, b.kind as Mode) })}</p>{R.length ? R.map((r) => <Line key={r.id} r={r} />) : <p className="row">{t('r.noRoute')}</p>}{R.length < SLOTS && <button className="add" onClick={() => game.atlas(true, b.id)}><I n="globe" s={20} />{t('r.new')}<span>{R.length}/{SLOTS}</span></button>}</>
 }
 /** 世界工程：這一期還要什麼 */
 export function Tower({ b }: { b: Bld }) {
