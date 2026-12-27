@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { ITEMS, type Kind } from '../src/sim/data'
-import { AREA, idx, inside, N, xOf, yOf } from '../src/sim/map'
+import { AREA, idx, inHome as inside, N, xOf, yOf } from '../src/sim/map'
 import { ORDERS } from '../src/sim/orders'
 import { migrate, Sim, VER, type Save } from '../src/sim/sim'
 import { chain, mountain, put, road, run } from './helpers'

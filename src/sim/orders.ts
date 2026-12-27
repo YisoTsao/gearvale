@@ -2,7 +2,7 @@ import type { Key } from '../i18n'
 import type { Item } from './data'
 import type { Sim } from './sim'
 /** 完成第幾個委託後解鎖 */
-export const OPEN_MT = 6, POWERED = 8
+export const OPEN_MT = 6, POWERED = 8, /** 過橋去新大陸 */ OPEN_WILD = 9
 /** live：看即時產量的步驟，數字會上下跳，退回時不另外提醒 */
 export interface Step { ok: (s: Sim) => boolean; live?: true }
 /** 文字在字典裡：o{n}.t 標題、.w 委託人、.s 說明、.get 獎勵、.chg 小鎮的改變、.{k} 第 k 步 */

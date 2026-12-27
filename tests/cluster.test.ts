@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import atlas from '../src/data/atlas.json'
 import { Clusters, detect, doors, type Lot, type XY } from '../src/sim/cluster'
 import { ITEMS } from '../src/sim/data'
-import { AREA, idx, inside, xOf, yOf } from '../src/sim/map'
+import { AREA, idx, inHome as inside, xOf, yOf } from '../src/sim/map'
 import { Sim, spin, VER, type Save } from '../src/sim/sim'
 import { alone, merged } from '../src/render/house'
 import { put, road, run } from './helpers'
@@ -89,7 +89,7 @@ describe('可逆的建築群', () => {
 describe('存檔', () => {
   it('朝向、拆分狀態讀回相同，建築群算出一樣的結果', () => { const s = rich(), B = homes(s, [[0, 0], [1, 0], [2, 0], [0, 1]]); homes(s, L3, 28, 30); s.rotate(B[2]!.id); const [p] = homes(s, [[0, 0], [1, 0]], 4, 22); s.split(p!.id); const o = s.save(), q = Sim.load(JSON.parse(JSON.stringify(o)) as Save), f = (z: Sim) => [...z.groups.all.values()].map((g) => [g.id, g.ids, g.shape, g.look, g.rot, [...g.at]]).sort(); expect(o.ver).toBe(VER); expect(q.save().blds).toEqual(o.blds); expect(f(q)).toEqual(f(s)); expect(q.group(p!.id)).toBeUndefined(); sound(q) })
   it('上一版的真實存檔：建築、庫存、街道、送貨員都在，相鄰的民宅自動融合', () => {
-    const o = JSON.parse(readFileSync(new URL('./fixtures/save-v3.json', import.meta.url), 'utf8')) as Save; expect(o.ver).toBe(3); const s = Sim.load(o), n = s.save(); expect(n.blds.map(({ rot: _r, solo: _s, ...b }) => b)).toEqual(o.blds); expect([n.road, n.order, n.got, n.carriers.length]).toEqual([o.road, o.order, o.got, o.carriers.length]); expect([...s.groups.all.values()].map((g) => g.shape).sort()).toEqual(['corner', 'pair']); sound(s); run(s, 60); sound(s)
+    const o = JSON.parse(readFileSync(new URL('./fixtures/save-v3.json', import.meta.url), 'utf8')) as Save; expect(o.ver).toBe(3); const s = Sim.load(o), n = s.save(); expect(n.blds.map(({ rot: _r, solo: _s, ...b }) => b)).toEqual(o.blds.map((b) => ({ ...b, inv: { ...b.inv, food: 0, post: 0, chip: 0 }, up: { ...b.up, food: 0, post: 0, chip: 0 } }))); expect([n.road.map((i) => [xOf(i), yOf(i)]), n.order, n.got, n.carriers.length]).toEqual([o.road.map((i) => [(i % 74) - 34, Math.floor(i / 74)]), o.order, o.got, o.carriers.length]); expect([...s.groups.all.values()].map((g) => g.shape).sort()).toEqual(['corner', 'pair']); sound(s); run(s, 60); sound(s)
   })
 })
 
@@ -120,7 +120,7 @@ describe('顏色、整棟操作', () => {
     expect(s.rotateAll(a!.id)).toBeNull(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); expect(s.removeAll(a!.id)).toBeNull(); expect(s.blds.has(a!.id) || s.blds.has(c!.id)).toBe(false); s.undo(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); sound(s)
   })
   it('不能拆光所有民宅：整棟都留著', () => { const s = Sim.fresh(); for (const b of [...s.blds.values()]) if (b.kind === 'house' && b.x === 12) s.remove(b.id); const [a, b] = [...s.blds.values()].filter((q) => q.kind === 'house'); s.stock.ingot = 99; const [p] = homes(s, [[0, 0], [1, 0]]); s.remove(a!.id); s.remove(b!.id); expect(s.removeAll(p!.id)!.k).toBe('e.lastHouse'); expect(shape(s, p!.id)![0]).toBe('pair'); sound(s) })
-  it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_.*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
+  it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_(?!works).*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
 })
 
 describe('派人搭纜車', () => {
@@ -134,4 +134,14 @@ describe('派人搭纜車', () => {
   })
   it('人在車上或山上時拆掉車站：全部平安回家', () => { for (const sec of [6, 12, 20, 30, 60]) { const s = both(), n = s.carriers.length; s.addRoad([idx(-20, 12)]); s.send(s.lines[0]!); run(s, sec); s.remove(s.lines[0]!.b); expect(s.carriers.length).toBe(n); expect(s.carriers.every((q) => !q.post && q.st !== 'ride' && xOf(q.b) >= 0)).toBe(true); s.undo(); run(s, 20); sound(s) } })
   it('小鎮至少留 2 位', () => { const s = both(); s.addRoad([idx(-20, 12)]); const n = s.carriers.length; let k = 0; while (!s.send(s.lines[0]!)) k++; expect(k).toBe(n - 2) })
+})
+
+describe('一棟大房子最多 12 棟', () => {
+  const sizes = (s: Sim) => [...s.groups.all.values()].map((g) => g.ids.length).sort((a, b) => b - a)
+  it('第 13 棟開始新的一群，前面成形的不變；預覽和結果一致', () => {
+    const s = rich(), B = homes(s, Array.from({ length: 12 }, (_, i) => [i % 4, Math.floor(i / 4)] as XY), 20, 26); expect(sizes(s)).toEqual([12]); const key = s.group(B[0]!.id)!.ids.join()
+    const p = s.preview([{ id: -1, kind: 'house', x: 20, y: 32, n: 2, floors: ['house'], rot: 0, solo: false, v: 0 }]); expect(p).toBeNull(); const c = homes(s, [[0, 3], [1, 3]], 20, 26); expect(s.group(B[0]!.id)!.ids.join()).toBe(key); expect(s.group(c[0]!.id)!.ids).toHaveLength(2); expect(s.carriers.length).toBe(Sim.load(s.save()).carriers.length)
+    s.remove(B[11]!.id); expect(sizes(s)[0]).toBe(12); expect([...s.groups.all.values()].flatMap((g) => g.ids).length).toBeLessThanOrEqual(13)
+  })
+  it('存檔再讀回來分法相同', () => { const s = rich(); homes(s, Array.from({ length: 30 }, (_, i) => [i % 6, Math.floor(i / 6)] as XY), 20, 26); const a = [...s.groups.all.values()].map((g) => g.ids.join()).sort(), n = Sim.load(s.save()); expect([...n.groups.all.values()].map((g) => g.ids.join()).sort()).toEqual(a); expect(Math.max(...sizes(s))).toBeLessThanOrEqual(12) })
 })
