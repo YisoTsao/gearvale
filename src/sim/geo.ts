@@ -52,6 +52,12 @@ export class Geo {
     const w = fbm(x / 22, y / 22, s + 70), wood = Math.max(0, Math.min(1, (w - 0.46) * 5)) * (soil > -0.3 ? 0 : 1) * (gate > 0.2 ? 0.25 : 1) * BIOS[this.bio].wood
     return { water: Math.max(-1, Math.min(1, water)), soil: water > 0 ? -1 : Math.max(-1, soil), k, wood }
   }
+  /** 只給畫面用：離岸大約幾格（正的在水裡）、像不像沙灘（湖邊是、河邊不是）、水往哪裡流 */
+  flow(x: number, y: number, water: number): { d: number; beach: number; fx: number; fy: number } {
+    const s = this.seed * 101, e = 0.5, n = (u: number, v: number) => fbm(u / 74, v / 74, s), l = (u: number, v: number) => fbm(u / 38, v / 38, s + 40), c = n(x, y), gx = (n(x + e, y) - n(x - e, y)) / (2 * e), gy = (n(x, y + e) - n(x, y - e)) / (2 * e), g = Math.hypot(gx, gy) + 1e-5
+    const river = (0.018 - Math.abs(c - 0.5)) * 9, pond = (0.27 - l(x, y)) * 4, beach = Math.max(0, Math.min(1, (pond - river) * 2.2 + 0.45)), lx = (l(x + e, y) - l(x - e, y)) / (2 * e), ly = (l(x, y + e) - l(x, y - e)) / (2 * e), slope = mix(9 * g, 4 * (Math.hypot(lx, ly) + 0.002), beach) + 0.012
+    const v = (1 - beach * 0.9) * Math.max(0, Math.min(1, water * 14 + 0.3)); return { d: water / slope, beach, fx: (-gy / g) * v, fy: (gx / g) * v }
+  }
   /** 一個區塊的樹、礦石和膠樹苗。位置固定，要看的時候才算 */
   trees(cx: number, cy: number): Tree[] {
     const L: Tree[] = [], X = WX + cx * CH, Y = WY + cy * CH, s = this.seed * 57; for (let y = Y; y < Y + CH; y++) for (let x = X; x < X + CH; x++) {
