@@ -84,6 +84,7 @@ export class Scene {
   /** 花叢：成片長在一起，每一片以一兩種花為主；位置由座標決定，蓋東西時自動讓開 */
   private bloom(x: number, y: number): { s: Sprite; i: number } | null {
     const G = this.geo, i = idx(x, y); if (G.fix[i] || G.soil[i] || !G.inside(x, y)) return null; const h = (k: number) => { const v = Math.sin(x * 91.7 + y * 47.3 + k * 13.1) * 43758.5453; return v - Math.floor(v) }, m = noise(x * 0.17, y * 0.17, 77), dry = G.bio === 'desert' ? 0.12 : G.bio === 'snow' ? 0.1 : 1; if (h(1) > (0.05 + Math.max(0, m - 0.52) * 1.9) * dry) return null
+    if (G.wild(x, y)) { const w = G.at(x + 0.5, y + 0.5).water; if (w > -0.6 && G.flow(x + 0.5, y + 0.5, w).d > -1.1) return null } // 浪會沖到的地方不長花
     const L = MEADOW[G.bio], a = Math.floor(noise(x * 0.09 + 40, y * 0.09, 78) * 19.9) % L.length, n = L[h(2) < 0.7 ? a : Math.floor(h(3) * L.length)]!, s = this.mk(`fl_${n}${h(4) < 0.5 ? 0 : 1}`, x + 0.5 + (h(5) - 0.5) * 0.6, y + 0.5 + (h(6) - 0.5) * 0.6); s.scale.set(s.scale.x * (0.85 + h(7) * 0.35)); this.objs.addChild(s); return { s, i }
   }
   /** 換一座城市或讀檔後，重新準備地面和區塊範圍 */
