@@ -56,11 +56,15 @@ void main(){ vec4 q=field(vCell); float far=smoothstep(.5,.22,uZoom); vec3 col=w
   // 瀑布底下翻騰的白水和一圈圈的漣漪
   vec2 o=vCell-uPool.xy; float r=length(o*vec2(1.,.62)); if(r<5.){ vec3 m=nz(vCell*.5-o*.05*fract(uTime*.7)+uTime*vec2(.05,.03)); float boil=smoothstep(2.7,.2,r+(m.r-.5)*2.2); col=mix(col,vec3(.96,1.,1.),boil*(.72+.28*smoothstep(.4,.6,m.b))); float ring=smoothstep(.62,1.,sin(r*5.2-uTime*4.2+m.r*3.))*smoothstep(4.8,1.6,r); col=mix(col,vec3(.93,.99,1.),ring*.5); }
   finalColor=vec4(col,1.); }`
-const SWASH = `${HEAD}
-void main(){ vec4 q=field(vCell); if(q.x>.12||q.y<.01) discard; finalColor=swash(vCell,q.x,q.y,uTime); }`
+/** 浪只打在沙上：uSand 標出哪裡是沙，陽傘、躺椅、小船和樹不會被水蓋住 */
+const SWASH = `${HEAD} uniform sampler2D uSand; uniform vec4 uBox;
+void main(){ vec4 q=field(vCell); if(q.x>.12||q.y<.01) discard; vec2 p=vec2((vCell.x+vCell.y)*32.,(vCell.x-vCell.y)*16.+${(0.55 * 39.2).toFixed(2)}); finalColor=swash(vCell,q.x,q.y,uTime)*texture(uSand,(p-uBox.xy)/(uBox.zw-uBox.xy)).r; }`
+/** 瀑布落點翻起來的白水：疊在底圖的影子上面，才會夠白 */
+const BOIL = `${HEAD}
+void main(){ vec4 q=field(vCell); vec2 o=vCell-uPool.xy; vec3 m=nz(vCell*.55-vec2(uTime*.16,0.)),n=nz(vCell*1.3-vec2(uTime*.32,uTime*.05)); float r=length(vec2(max(0.,o.x)*1.05,max(0.,abs(o.y)-1.35)*1.1)); float a=smoothstep(1.9,.15,r+(m.r-.5)*2.+(n.b-.5)*1.1)+smoothstep(.55,.72,n.r*.6+m.b*.4)*smoothstep(3.4,1.,r)*.7; a=clamp(a,0.,1.)*smoothstep(-.12,.12,q.x); finalColor=vec4(mix(vec3(.80,.94,.98),vec3(1.),smoothstep(.35,.6,n.b*.5+m.r*.5)),1.)*a; }`
 const FALL_V = `in vec2 aPosition; in vec4 aFlow; in vec2 aKind; out vec2 vPx; out vec4 vFlow; out vec2 vKind; ${MV} void main(){ vPx=aPosition; vFlow=aFlow; vKind=aKind; gl_Position=put(aPosition); }`
 /** vFlow：離中線多遠、流到這裡要幾秒、半寬、沿路長度；vKind：多陡、離落點多近 */
-const FALL = `precision highp float; in vec2 vPx; in vec4 vFlow; in vec2 vKind; out vec4 finalColor; uniform sampler2D uMask; uniform vec4 uBox; uniform float uTime; uniform sampler2D uNoise; vec3 nz(vec2 p){ return texture(uNoise,p).rgb; }
+const FALL = `precision highp float; in vec2 vPx; in vec4 vFlow; in vec2 vKind; out vec4 finalColor; uniform sampler2D uMask; uniform vec4 uBox; uniform float uTime; uniform float uEnd; uniform sampler2D uNoise; vec3 nz(vec2 p){ return texture(uNoise,p).rgb; }
 void main(){
   float mk=texture(uMask,(vPx-uBox.xy)/(uBox.zw-uBox.xy)).r, u=vFlow.x,T=vFlow.y-uTime,s=smoothstep(.15,.75,vKind.x),im=vKind.y; if(mk<.01) discard;
   vec3 a=nz(vec2(u*.34,T*.42)),b=nz(vec2(u*.95+.31,T*.55+.2)),c=nz(vec2(u*2.1+.7,T*.8)); float n=a.r*.45+b.b*.35+c.r*.2;
@@ -68,7 +72,7 @@ void main(){
   float web=smoothstep(.2,.02,nz(vec2(u*.24,T*.26)+(a.rb-.5)*.2).g); vec3 flat1=mix(vec3(.30,.77,.87),vec3(.10,.55,.76),smoothstep(0.,1.1,vFlow.z-abs(u)))+web*.13+(n-.5)*.35; flat1=mix(flat1,vec3(.94,.99,1.),smoothstep(.56,.68,a.b)*.5);
   vec3 drop=mix(vec3(.22,.66,.84),vec3(.70,.92,.97),smoothstep(.34,.60,n)); drop=mix(drop,vec3(1.),smoothstep(.50,.66,b.b*.55+c.r*.45)*.85); drop*=mix(.90,1.04,smoothstep(-1.,1.,u/vFlow.z)); vec3 col=mix(flat1,drop,s);
   col=mix(col,vec3(.98,1.,1.),clamp(im*1.15+(nz(vec2(u*.7,uTime*-.35+vFlow.w*.3)).r-.5)*im*1.6,0.,1.)*smoothstep(0.,.35,im));
-  float e=vFlow.z-abs(u),al=smoothstep(0.,.10,e+(n-.5)*mix(.35,1.1,s)-mix(.02,.06,s)); col=mix(col,vec3(.96,1.,1.),smoothstep(.34,.10,e+(n-.5)*.5)*.75); finalColor=vec4(col,1.)*al*mk; }`
+  float e=vFlow.z-abs(u),al=smoothstep(0.,.10,e+(n-.5)*mix(.35,1.1,s)-mix(.02,.06,s)); col=mix(col,vec3(.96,1.,1.),smoothstep(.34,.10,e+(n-.5)*.5)*.75); al*=smoothstep(0.,.34,uEnd-vFlow.w+(b.b-.36)*.8); finalColor=vec4(col,1.)*al*mk; }`
 
 const HZ = 39.2, WZ = -0.55
 const iso = (x: number, y: number, z: number): [number, number] => [(x + y) * 32, (x - y) * 16 - z * HZ]
@@ -76,7 +80,7 @@ const iso = (x: number, y: number, z: number): [number, number] => [(x + y) * 32
 export class Water {
   readonly river = new Container(); readonly top = new Container(); private u: UniformGroup; private fu: UniformGroup
   private drops: { s: Sprite; w: number; at: [number, number, number]; o: number }[] = []; private fogs: { s: Sprite; at: [number, number, number]; o: number }[] = []
-  constructor(noise: BufferImageSource, field: HTMLImageElement, mask: ImageSource, soft: Texture) {
+  constructor(noise: BufferImageSource, field: HTMLImageElement, mask: ImageSource, sand: ImageSource, soft: Texture) {
     // 圖檔上半是（離岸距離、沙灘），下半是流向；合成一張四個欄位的小圖
     const w = field.width, h = field.height / 2, cv = document.createElement('canvas'); cv.width = w; cv.height = h * 2; const g = cv.getContext('2d', { willReadFrequently: true })!; g.drawImage(field, 0, 0); const P = g.getImageData(0, 0, w, h * 2).data, D = new Uint8Array(w * h * 4)
     for (let i = 0; i < w * h; i++) { const j = (i + w * h) * 4; D.set([P[i * 4]!, P[i * 4 + 1]!, P[j]!, P[j + 1]!], i * 4) }
@@ -84,28 +88,29 @@ export class Water {
     this.u = new UniformGroup({ uRect: { value: new Float32Array(J.rect), type: 'vec4<f32>' }, uPool: { value: new Float32Array([...J.pool, 0, 0]), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' }, uZoom: { value: 1, type: 'f32' } })
     // 只在有水的地方鋪網格，其他地方完全不花繪圖時間
     const K = 2, val = (x: number, y: number, c: number) => D[(Math.min(h - 1, Math.max(0, Math.floor(((y - Y) / RH) * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(((x - X) / RW) * w)))) * 4 + c]!
-    const grid = (ok: (d: number, b: number) => boolean, frag: string, name: string) => {
+    const grid = (ok: (d: number, b: number, x: number, y: number) => boolean, frag: string, name: string, more: Record<string, unknown> = {}) => {
       const V: number[] = [], C: number[] = [], I: number[] = []; for (let y = Y; y < Y + RH; y += K) for (let x = X; x < X + RW; x += K) {
-        let hit = false; for (let j = 0; j <= 4 && !hit; j++) for (let i = 0; i <= 4 && !hit; i++) { const p = x + (i * K) / 4, q = y + (j * K) / 4; hit = ok((val(p, q, 0) / 255) * 5.5 - 1.5, val(p, q, 1) / 255) } if (!hit) continue
+        let hit = false; for (let j = 0; j <= 4 && !hit; j++) for (let i = 0; i <= 4 && !hit; i++) { const p = x + (i * K) / 4, q = y + (j * K) / 4; hit = ok((val(p, q, 0) / 255) * 5.5 - 1.5, val(p, q, 1) / 255, p, q) } if (!hit) continue
         const o = C.length / 2; for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]] as const) { V.push(...iso(x + a * K, y + b * K, WZ)); C.push(x + a * K, y + b * K) } I.push(o, o + 1, o + 2, o, o + 2, o + 3)
       }
-      return new Mesh({ geometry: new Geometry({ attributes: { aPosition: { buffer: new Float32Array(V), format: 'float32x2' }, aCell: { buffer: new Float32Array(C), format: 'float32x2' } }, indexBuffer: new Uint32Array(I) }), shader: new Shader({ glProgram: GlProgram.from({ vertex: VERT, fragment: frag, name }), resources: { uField: src, uNoise: noise, water: this.u } }) })
+      return new Mesh({ geometry: new Geometry({ attributes: { aPosition: { buffer: new Float32Array(V), format: 'float32x2' }, aCell: { buffer: new Float32Array(C), format: 'float32x2' } }, indexBuffer: new Uint32Array(I) }), shader: new Shader({ glProgram: GlProgram.from({ vertex: VERT, fragment: frag, name }), resources: { uField: src, uNoise: noise, water: this.u, ...more } }) })
     }
-    this.river.addChild(grid((d) => d > -0.4, RIVER, 'river')); this.top.addChild(grid((d, b) => b > 0.01 && d > -1.35 && d < 0.3, SWASH, 'swash'))
+    this.river.addChild(grid((d) => d > -0.4, RIVER, 'river')); this.top.addChild(grid((d, b) => b > 0.01 && d > -1.35 && d < 0.3, SWASH, 'swash', { uSand: sand, beach: new UniformGroup({ uBox: { value: new Float32Array(J.sand), type: 'vec4<f32>' } }) }))
+    const [bx, by] = J.pool as [number, number]; this.top.addChild(grid((d, _, x, y) => d > -0.3 && Math.hypot(x - bx, y - by) < 5, BOIL, 'boil'))
     // 瀑布：照著斷崖的剖面拉一條水帶，每一點記下流到這裡要多久，落下時自然越來越快
     const L = J.fall as [number, number, number, number][], N = 8, V: number[] = [], F: number[] = [], Q: number[] = [], I: number[] = []; let len = 0, tm = 0; const hits: number[] = []; const st = L.map((p, i) => { const a = L[Math.max(0, i - 1)]!, b = L[Math.min(L.length - 1, i + 1)]!, dz = a[3] - b[3]; return dz / (Math.hypot(b[0] - a[0], dz) + 1e-6) }); st.forEach((s, i) => { if (s > 0.5 && (i === L.length - 1 || st[i + 1]! < 0.5)) hits.push(i) }); const hz = hits.map((i) => L[i]!)
     L.forEach((p, i) => { if (i) { const a = L[i - 1]!, d = Math.hypot(p[0] - a[0], p[3] - a[3]); len += d; tm += d / (1.3 + 4.2 * Math.max(0, st[i]!) ** 2) } let im = 0; for (const q of hz) { const dz = p[3] - q[3], dx = p[0] - q[0]; im = Math.max(im, dx > 0 ? 1 - dx / 1.1 : 1 - dz / 0.9) }
       for (let k = 0; k <= N; k++) { const u = (k / N) * 2 - 1; V.push(...iso(p[0], p[1] + u * p[2], p[3])); F.push(u * p[2], tm, p[2], len); Q.push(Math.max(0, st[i]!), Math.max(0, im)); if (i && k) { const o = i * (N + 1) + k; I.push(o, o - 1, o - N - 2, o, o - N - 2, o - N - 1) } } })
-    this.fu = new UniformGroup({ uBox: { value: new Float32Array(J.mask), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' } })
+    this.fu = new UniformGroup({ uBox: { value: new Float32Array(J.mask), type: 'vec4<f32>' }, uTime: { value: 0, type: 'f32' }, uEnd: { value: len, type: 'f32' } })
     this.top.addChild(new Mesh({ geometry: new Geometry({ attributes: { aPosition: { buffer: new Float32Array(V), format: 'float32x2' }, aFlow: { buffer: new Float32Array(F), format: 'float32x4' }, aKind: { buffer: new Float32Array(Q), format: 'float32x2' } }, indexBuffer: new Uint32Array(I) }), shader: new Shader({ glProgram: GlProgram.from({ vertex: FALL_V, fragment: FALL, name: 'fall' }), resources: { uMask: mask, uNoise: noise, fall: this.fu } }) }))
     // 落點：濺起來的水珠和飄起來的水霧
     const add = (s: Sprite) => { s.anchor.set(0.5); this.top.addChild(s) }
-    hz.forEach((p, i) => { const n = i ? 34 : 16; for (let k = 0; k < n; k++) { const s = new Sprite(soft); s.tint = k % 3 ? 0xffffff : 0xd6f3fb; add(s); this.drops.push({ s, w: i ? 1 : 0.7, at: [p[0], p[1] + ((k + 0.5) / n * 2 - 1) * p[2] * 0.95, p[3]], o: (k * 0.618) % 1 }) } for (let k = 0; k < (i ? 9 : 4); k++) { const s = new Sprite(soft); s.tint = 0xf2fbff; add(s); this.fogs.push({ s, at: [p[0] + 0.3, p[1] + ((k * 0.618) % 1 * 2 - 1) * p[2], p[3]], o: (k * 0.381) % 1 }) } })
+    hz.forEach((p, i) => { const n = i ? 60 : 22; for (let k = 0; k < n; k++) { const s = new Sprite(soft); s.tint = k % 3 ? 0xffffff : 0xd6f3fb; add(s); this.drops.push({ s, w: i ? 1 : 0.7, at: [p[0], p[1] + ((k + 0.5) / n * 2 - 1) * p[2] * 0.95, p[3]], o: (k * 0.618) % 1 }) } for (let k = 0; k < (i ? 14 : 5); k++) { const s = new Sprite(soft); s.tint = 0xf2fbff; add(s); this.fogs.push({ s, at: [p[0] + 0.3, p[1] + ((k * 0.618) % 1 * 2 - 1) * p[2], p[3]], o: (k * 0.381) % 1 }) } })
   }
   /** t 秒；still 是「減少動態」：水停住，也不噴水珠 */
   tick(t: number, z: number, still: boolean) {
     this.u.uniforms.uTime = this.fu.uniforms.uTime = still ? 0 : t; this.u.uniforms.uZoom = z; const near = z > 0.5 && !still
-    this.drops.forEach((d, k) => { d.s.visible = near; if (!near) return; const c = t * (1.05 + (k % 5) * 0.09) + d.o, p = c % 1, r = Math.sin((Math.floor(c) * 12.9898 + k) * 78.233) * 0.5 + 0.5, [x, y] = iso(d.at[0], d.at[1], d.at[2]); d.s.position.set(x + (r - 0.35) * 44 * p * d.w, y + (4 + 10 * r) * p - (46 + 44 * r) * d.w * p * (1 - p) * 2); d.s.scale.set((0.09 + 0.09 * r) * (1 - p * 0.35)); d.s.alpha = Math.min(1, (1 - p) * 2.4) })
-    this.fogs.forEach((f, k) => { const p = still ? f.o : (t * 0.16 + f.o) % 1, [x, y] = iso(f.at[0], f.at[1], f.at[2]); f.s.position.set(x + Math.sin(t * 0.5 + k * 2) * 6 + p * 22, y - 4 - p * 46); f.s.scale.set(1 + p * 1.7, 0.8 + p * 1.2); f.s.alpha = Math.sin(p * Math.PI) * 0.42 })
+    this.drops.forEach((d, k) => { d.s.visible = near; if (!near) return; const c = t * (1.05 + (k % 5) * 0.09) + d.o, p = c % 1, r = Math.sin((Math.floor(c) * 12.9898 + k) * 78.233) * 0.5 + 0.5, [x, y] = iso(d.at[0], d.at[1], d.at[2]); d.s.position.set(x + (r - 0.35) * 44 * p * d.w, y + (4 + 10 * r) * p - (58 + 78 * r) * d.w * p * (1 - p) * 2); d.s.scale.set((0.10 + 0.13 * r) * (1 - p * 0.35)); d.s.alpha = Math.min(1, (1 - p) * 2.4) })
+    this.fogs.forEach((f, k) => { const p = still ? f.o : (t * 0.16 + f.o) % 1, [x, y] = iso(f.at[0], f.at[1], f.at[2]); f.s.position.set(x + Math.sin(t * 0.5 + k * 2) * 6 + p * 22, y - 4 - p * 46); f.s.scale.set(1 + p * 1.7, 0.8 + p * 1.2); f.s.alpha = Math.sin(p * Math.PI) * 0.55 })
   }
 }

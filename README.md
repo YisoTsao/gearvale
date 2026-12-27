@@ -3,12 +3,12 @@
 整座平面城鎮就是一條生產線。劃街道、排工坊、加高樓層，把鐵礦做成腳踏車，再讓送貨員騎上自己做的腳踏車。
 
 - `bun install`、`bun run dev`、`bun run build`、`bun run test`
-- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`hall.mjs`（鎮公所升級）
+- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`scenery.mjs`（水景與花草）、`hall.mjs`（鎮公所升級）
 - 效能：`node tools/bench.mjs`（畫面）、`node tools/bench-map.mjs`（大地圖畫面）、`bun tools/bench-cluster.ts`（分群）、`bun tools/bench-world.ts`（大地圖規則）、`bun tools/bench-trade.ts`（六座城市）；遊戲裡按 F3 開除錯面板
 - 進度看 `PROJECT_STATUS.md`，世界擴展 V2 的設計看 `docs/WORLD_V2_DESIGN.md`
 - 規則 `src/sim`（純邏輯，每秒 20 步，可重現），畫面 `src/render`（PixiJS 8），介面 `src/ui`（React）
 - 數值在 `src/sim/data.ts`，委託在 `src/sim/orders.ts`，地圖在 `src/sim/map.ts`（要和 `tools/art/town_ground.py` 的礦地、沃土位置一致）
-- 美術：`tools/art/*.py` 用 Blender Python 模組（`uv pip install bpy==5.3.1`，Python 3.13）。`town_sprites.py all`、`town_ground.py art-raw/town/ground.png 7680 4320 14 6 --quad`，再用 `tools/pack.py` 整理成 `public/a/`。樹木沿用前一版的 `art-raw/s`（不在 git 裡）
+- 美術：`tools/art/*.py` 用 Blender Python 模組（`uv pip install bpy==5.3.1`，Python 3.13）。`town_sprites.py all`、`people_sprites.py`（人物）、`flora_sprites.py`（花草樹木）、`town_ground.py art-raw/town/ground.png 7680 4320 9 6 --quad`，再加 `--mask` 算瀑布遮罩、`--field` 算水流資料，最後用 `tools/pack.py` 整理成 `public/a/`
 - 字型：`tools/font.py <chiron-goround-tc 的 files 資料夾>`，新增中文字後要重跑。用 `@fontsource/chiron-goround-tc` 5.x，6.0.0 的中文檔沒有英數字
 
 ## 目前範圍
@@ -30,7 +30,8 @@
 - 生活細節（水花、波光、飛鳥、貓狗、樹梢）都在 `scene.ts` 的「生活細節」段，「減少動態」開啟時全部關掉
 
 - 座標：小鎮 x 0..39，礦山 x 為負（-33..-10），新大陸 x 72 以後，陣列一律用 `idx/xOf/yOf` 轉換
+- 水面在 `src/render/water.ts`，新大陸的地面（`land.ts`）共用同一段 `WATER`。底圖的水面是透明的，水畫在底圖下面；改了 `nature.py` 或 `town_ground.py` 的擺放，底圖四塊、`--mask`、`--field` 要一起重算
 - 纜車規則在 `sim.ts` 的「纜車」段：`up` 是等車廂載走的貨、`inv` 是送達的貨、`want` 是對岸還缺多少
-- 底圖分成 4 塊算（`town_ground.py … 7680 4320 14 6 --quad`），遊戲裡只載入畫面附近的清楚圖塊
+- 底圖分成 4 塊算（`town_ground.py … 7680 4320 9 6 --quad`，也可以用 `--quad=00` 一次算一塊），遊戲裡只載入畫面附近的清楚圖塊
 
 第一個可玩版在提交 `33a5f6e`，更早的「天空方舟計畫 M0」在 `b07f6d6`。

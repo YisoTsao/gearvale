@@ -48,6 +48,12 @@ if not ONLY:
     for u in(0,1): # 四塊底圖拼回一張
         for v in(0,1): q=Image.open(T+f'ground_q{u}{v}.png').convert('RGBA'); G.paste(q,(0 if u==0 else GW-q.width,GH-q.height if v==0 else 0))
     tot=0; m=Image.open(T+'fallmask.png').convert('L'); m.resize((m.width//2,m.height//2),Image.BOX).convert('RGB').save(A+'fall.webp',quality=88)
+    import numpy as np
+    from scipy.ndimage import gaussian_filter as gf,binary_opening as bo
+    a=np.asarray(G).copy(); m=a[...,3]<250; q=a[m].astype('float32'); o=np.maximum(q[:,3:],1); n=o*(1-.48*(1-np.clip(q[:,:3].max(1,keepdims=True)*o/255/100,0,1))); a[m]=np.concatenate([np.clip(q[:,:3]*o/n,0,255),np.where(q[:,3:]<1,0,n)],1).astype('uint8'); G=Image.fromarray(a) # 水面上的影子調淡，才看得到水在流
+    bx=(886,212,2686,1112); q=a[int((bx[1]+1800)*1.5):int((bx[3]+1800)*1.5),int((bx[0]+1920)*1.5):int((bx[2]+1920)*1.5)].astype('float32'); r,g_,b_=[q[...,i]+1 for i in range(3)] # 沙灘上哪裡是沙：浪只打在沙上，不蓋過陽傘和小船
+    sand=(g_/r>.76)&(g_/r<.97)&(b_/r>.45)&(b_/r<.82)&(r>60)|(q[...,3]<200); sand=gf(bo(sand,iterations=2).astype('float32'),1.6); Image.fromarray((np.clip(sand*1.6-.6,0,1)*255).astype('uint8')).resize((900,450),Image.BOX).convert('RGB').save(A+'sand.webp',quality=86)
+    wj=json.load(open(R+'src/data/water.json')); wj['sand']=list(bx); json.dump(wj,open(R+'src/data/water.json','w'),separators=(',',':'))
     G.resize((1920,1080),Image.LANCZOS).save(A+'g.webp',quality=82,alpha_quality=80)
     for y in range(0,GH,C):
         for x in range(0,GW,C): f=A+f'g{x//C}_{y//C}.webp'; G.crop((max(0,x-1),max(0,y-1),min(GW,x+C+1),min(GH,y+C+1))).save(f,quality=84,alpha_quality=80,method=4); tot+=os.path.getsize(f)

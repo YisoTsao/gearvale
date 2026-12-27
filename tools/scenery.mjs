@@ -4,7 +4,7 @@ dir('shots'); const t = await start(4447); let bad = 0; const ok = (n, v, x = ''
 try {
   const p = await t.open(1200, 700)
   await p.evaluate(() => {
-    const { game, ui } = window.__pfm, s = game.scene, R = s.app.renderer; ui.setState({ intro: false, speed: 0, orderOpen: false }); s.app.ticker.stop(); game.sim.order = 9; const G = game.sim.geo
+    const { game, ui } = window.__pfm, s = game.scene, R = s.app.renderer; ui.setState({ intro: false, speed: 0, orderOpen: false }); s.app.ticker.stop(); game.sim.order = 9; game.sim.tier = 9; const G = game.sim.geo
     for (let cy = G.y0; cy <= G.y1; cy++) for (let cx = G.x0; cx <= G.x1; cx++) game.sim.open.add((cy + 8) * 20 + cx + 4); game.sim.touch(); game.bump()
     const cv = document.createElement('canvas'); cv.width = 300; cv.height = 175; const c = cv.getContext('2d', { willReadFrequently: true })
     const grab = () => { R.render(s.app.stage); c.drawImage(s.app.canvas, 0, 0, 300, 175); return c.getImageData(0, 0, 300, 175).data }
