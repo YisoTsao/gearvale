@@ -35,3 +35,5 @@
 - 底圖分成 4 塊算（`town_ground.py … 7680 4320 9 6 --quad`，也可以用 `--quad=00` 一次算一塊），遊戲裡只載入畫面附近的清楚圖塊
 
 第一個可玩版在提交 `33a5f6e`，更早的「天空方舟計畫 M0」在 `b07f6d6`。
+
+- 精緻版建築樣本：網址加 `?fine=demo`。`fine_sprites.py all` 算圖、`tools/pack_fine.py` 整理、`node tools/fine.mjs` 檢查，程式在 `src/render/fine.ts`

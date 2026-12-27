@@ -167,6 +167,11 @@ function Won() {
 }
 /** 除錯面板（F3）：標籤是固定的技術名詞，不翻譯 */
 function Debug() { const on = ui((q) => q.debug); ui((q) => q.rev); return on ? <pre className="dbg">{game.scene.perf.lines().map(([k, v]) => `${k.padEnd(18)}${v}`).join('\n')}</pre> : null }
+/** 精緻版樣本的對照按鈕，網址有 ?fine 才出現 */
+function Fines() {
+  const [on, setOn] = useState(true), f = game.scene.fine; if (!f) return null
+  return <div className="fines" role="group">{[true, false].map((v) => <button key={String(v)} className={`p ${on === v ? 'on' : ''}`} aria-pressed={on === v} onClick={() => { f.set(v); setOn(v) }}>{t(v ? 'fx.new' : 'fx.old')}</button>)}<button className="p" onClick={() => game.scene.dusk()}>{t('fx.night')}</button></div>
+}
 export function App() {
   const el = useRef<HTMLDivElement>(null), s = ui(), once = useRef(false); useEffect(() => { if (once.current) return; once.current = true; game.start(el.current!).catch((e) => ui.setState({ fatal: String(e?.message ?? e) })) }, [])
   return <><div ref={el} className="stage" />
@@ -175,7 +180,7 @@ export function App() {
       <div className="tl"><CityTag /><Top /><Order /><Ready /></div>
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
         <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.hill && game.sim.geo.home && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.hill && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.world.open && <button className="p sq go2 map" onClick={() => game.atlas()} aria-label={t('r.map')} title={t('r.map')}><I n="globe" /></button>}{game.sim.wide && game.sim.geo.home && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
-      <Inspector /><Land /><Zones /><div className="bot"><Acts /><Dock /></div></div>}
+      <Fines /><Inspector /><Land /><Zones /><div className="bot"><Acts /><Dock /></div></div>}
     {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{s.debug && <Debug />}
     <Menu />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }

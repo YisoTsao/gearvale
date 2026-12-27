@@ -14,6 +14,7 @@ import type { Ship, World } from '../sim/world'
 import type { Cluster, Lot } from '../sim/cluster'
 import { alone, merged, type Model } from './house'
 import { Perf } from './perf'
+import { Fine, FINE } from './fine'
 import { Show, edges, floor, type Part } from './show'
 import { yards } from './yard'
 import { A, bubbleTex, cloudTex, img, load, loadAll, softTex, starTex, type Spr } from './assets'
@@ -76,6 +77,7 @@ export class Scene {
     this.lamps = new Container(); const ct = cloudTex(); for (let q = 0; q < 6; q++) { const s = new Sprite(ct); s.anchor.set(0.5); s.scale.set(3 + (q % 3)); s.alpha = 0.26; s.position.set(-1700 + q * 800, -1500 + ((q * 733) % 2300)); this.clouds.addChild(s) }
     for (let q = 0; q < 46; q++) { const s = new Sprite(this.soft), a = q % 8, b = Math.floor(q / 8), [u, v] = this.px(MT.x0 - 3 + a * 4.2 + (b % 2) * 2, MT.y0 - 2 + b * 5.6, 0.6); s.anchor.set(0.5); s.position.set(u, v); s.scale.set(9 + (q % 3), 5.4 + (q % 2)); s.tint = 0xf2f7f8; s.alpha = 0.72; this.mist.addChild(s) }
     for (let q = 0; q < 3; q++) { const s = this.mk(`balloon_${q}`, 0, 0); s.visible = false; this.mist.addChild(s); this.balloons.push(s) }
+    if (FINE) { this.fine = new Fine(this); await this.fine.load() }
     this.hintL.addChild(this.hintG); this.lively()
     this.app.ticker.add((tk) => this.frame(Math.min(100, tk.deltaMS))); this.app.renderer.on('resize', () => { this.pan(0, 0) })
   }
@@ -124,6 +126,13 @@ export class Scene {
   /** 點到空地或放不下時，格子閃一下 */
   flash(x: number, y: number, n: number, color: number) { const g = new Graphics(); this.poly(g, x, y, x + n, y + n).fill({ color, alpha: 0.35 }).stroke({ width: 3, color }); this.hintL.addChild(g); this.flashes.push({ g, t: 0 }) }
   /** 換語言後重畫地圖上的文字 */
+  /** 精緻版樣本，網址有 ?fine 才有 */ fine: Fine | null = null
+  /** 換了整套圖：全部的建築重畫，不播特效 */
+  redraw() { for (const b of this.bv.values()) this.kill(b); this.bv.clear(); this.calm = true; this.topo = -1 }
+  /** 直接跳到夜晚或白天，給樣本對照用 */ dusk() { this.dayT = this.night > 0.3 ? 0 : 184000 }
+  get halos() { return this.lampGlow } get halo() { return this.warm }
+  /** 每一棟建築的圖 */ *shapes(): Generator<[number, Container, Sprite]> { for (const [id, v] of this.bv) yield [id, v.c, v.glow] }
+  /** 地面上由遠到近的所有東西 */ things() { this.objs.sortChildren(); return this.objs.children }
   /** 外觀要重排，但建築沒變（例如換了政策） */
   touch() { this.dirty = true }
   relabel() { this.zoneTag++; this.townAt = ''; for (const v of this.bv.values()) { v.bk = ''; v.bub?.destroy({ children: true }); v.bub = null } this.bubbles() }
@@ -167,7 +176,7 @@ export class Scene {
   /** 民宅的組成：獨棟用原本的圖，融合後依整群的排列決定 */
   private house(b: Bld): Model { const g = this.sim.group(b.id); if (!g) return alone(b); let q = this.sets.get(g); if (!q) { const lots = g.ids.map((i) => this.sim.blds.get(i)!); q = { topo: -1, lots, doors: [] }; this.sets.set(g, q) } if (q.topo !== this.sim.topo) { q.topo = this.sim.topo; q.doors = this.sim.doors(q.lots) } return merged(b, g, q.lots, q.doors) }
   private sets = new WeakMap<Cluster, { topo: number; lots: Bld[]; doors: ReturnType<Sim['doors']> }>()
-  private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.position.set(u, v); (s as Part).z = q.z; c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(0.5); r.position.set(u, v); r.tint = m.tint!; (r as Part).z = q.z; c.addChild(r) } } return c }
+  private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(a.k); s.position.set(u, v); (s as Part).z = q.z; c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(0.5); r.position.set(u, v); r.tint = m.tint!; (r as Part).z = q.z; c.addChild(r) } } return c }
   counts() { const c = this.cam, w = this.w / 2 / c.z + 160, h = this.h / 2 / c.z + 160; let visible = 0, sprites = 0; for (const v of this.bv.values()) { sprites += v.c.children.length; if (Math.abs(v.c.x - c.x) < w && Math.abs(v.c.y - c.y) < h) visible++ } return { visible, sprites, folk: this.walks.length + this.pets.length } }
   /** 把樓層和屋頂疊成一棟 */
   private townL = new Container(); /** 牌子在樹的上面，才不會被擋住 */ private signL = new Container(); private townAt = ''
@@ -179,9 +188,9 @@ export class Scene {
     for (const [x, y, k] of [[b.x1 < M ? 34 : -1, 20, 2], [13, 2.5, 3], [13, 37.5, 3]] as const) if (x > 0 && k > n) { const c = new Container(), s = new Text({ text: tr('h.lv', { n: k }), style: { fontFamily: 'PF, sans-serif', fontWeight: '800', fontSize: 22, fill: 0xffffff } }), w = s.width + 32; s.anchor.set(0.5); s.position.set(0, -34); c.addChild(new Graphics().roundRect(-3, -16, 6, 18, 2).fill(0x8a5a36).roundRect(-w / 2, -54, w, 40, 12).fill(0x2f7168).stroke({ width: 3, color: 0xfff9ea }), s); c.position.set(...q(x, y)); this.signL.addChild(c) }
   }
   private body(k: Kind, floors: readonly FloorKind[], ghost = false): Container {
-    const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; (s as Part).z = z; c.addChild(s) }
+    const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(a.k); s.y = -z * HZ; (s as Part).z = z; c.addChild(s); return s }
     if (k === 'hall') add(this.hallLook === 3 ? 'hall' : `hall_${this.hallLook}`); else if (DEFS[k].solo) add(k === 'wonder' ? `wonder_${ghost || this.wonder > 2 ? 2 : this.wonder ? 1 : 0}` : floors.length > 1 ? `${k}_${floors.length}` : k); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
-    else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
+    else { const n = DEFS[k].size; floors.forEach((f, i) => { add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0); if (f === 'gear' && this.spr.gr_0) Object.assign(add('gr_0', i ? 0.1 + i * FH : 0), { gear: true }) }); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
   /** 街道依區塊分開畫，只重畫有變的那一塊 */
   private pool() {
@@ -465,6 +474,7 @@ export class Scene {
     // 點亮街道之後才有夜晚
     if (s.order > 0) this.dayT += dt; const T = (this.dayT / 1000) % 260, n = s.order > 0 ? Math.max(0, Math.min(1, (T - 170) / 14, (252 - T) / 8)) : 0; this.night = n; this.dark.visible = this.glowW.visible = n > 0.01
     if (n > 0.01) { const m = (a: number, b: number) => Math.round(a + (b - a) * n); this.dark.clear().rect(0, 0, this.w, this.h).fill((m(255, 104) << 16) | (m(255, 122) << 8) | m(255, 190)); this.lampGlow.alpha = n; this.bldGlow.alpha = n * 0.5 }
+    this.fine?.tick(dt, (id) => !!s.blds.get(id)?.work.some((w) => w.on))
     const res = this.app.renderer.resolution, X = Math.round((this.w / 2 - c.x * c.z) * res) / res, Y = Math.round((this.h / 2 - c.y * c.z) * res) / res, bs = Math.max(0.75, Math.min(1.1, c.z)), bob = this.lowMotion ? 0 : Math.sin(this.t / 300) * 2
     for (const W of [this.world, this.glowW]) { W.scale.set(c.z); W.position.set(X, Y) }
     for (const [id, v] of this.bv) if (v.bub) { const b = s.blds.get(id); if (!b) continue; const q = this.toScreen(b.x + b.n / 2, b.y + b.n / 2, this.tall(b)); v.bub.position.set(q.x, q.y + bob); v.bub.scale.set(bs) }
