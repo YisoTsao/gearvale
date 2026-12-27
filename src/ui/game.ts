@@ -143,6 +143,12 @@ export class Game {
   doFuse() { const q = this.fuseList()[ui.getState().fuse]; if (!q) return; ui.setState({ fuse: -1 }); this.scene.ghost(null); if (this.act(this.sim.fuse(q.r.id, q.ids), msg('t.fused', { c: `@c.${q.r.id}` }))) sound.play('order') }
   /** 從纜車站派人過河，或叫回來 */
   crew(on: boolean) { const l = this.sim.lineOf(ui.getState().sel); if (l && this.act(on ? this.sim.send(l) : this.sim.recall(l), msg(on ? 't.sent' : 't.recalled'))) sound.play('tick') }
+  /** 物流面板 */
+  flow(on: boolean) { if (on) { this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.select(0) } ui.setState({ flow: on }); this.bump() }
+  /** 從庫存交付給委託 */
+  give() { const n = this.sim.spare, i = ORDERS[this.sim.order]?.item; if (this.act(this.sim.give(), msg('t.gave', { n, i: `@i.${i}` }))) { sound.play('got'); this.flush(); void this.save() } }
+  /** 鏡頭移到這一棟並選取，讓玩家找到出問題的地方 */
+  focus(id: number) { const b = this.sim.blds.get(id); if (!b) return; this.setTool(null); this.scene.stay(); this.scene.center(b.x + b.n / 2, b.y + b.n / 2, Math.max(this.scene.cam.z, 0.7)); this.select(id); this.scene.flash(b.x, b.y, b.n, 0xf0ae3c); sound.play('tick') }
   toggleFirst() { const b = this.sim.blds.get(ui.getState().sel); if (b) { b.first = !b.first; this.bump() } }
   copySel() { const b = this.sim.blds.get(ui.getState().sel); if (b && b.kind !== 'hall') this.setTool({ k: 'bld', kind: b.kind }) }
   private refresh() {
@@ -157,7 +163,7 @@ export class Game {
         const B = tool.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), L = spin(B, this.rot), X = Math.min(...L.map((b) => b.x)), Y = Math.min(...L.map((b) => b.y)), W = Math.max(...L.map((b) => b.x + b.n)) - X, H = Math.max(...L.map((b) => b.y + b.n)) - Y, dx = h[0] - ((W - 1) >> 1) - X, dy = h[1] - ((H - 1) >> 1) - Y
         const to: Spot[] = L.map((b) => ({ id: b.id, x: b.x + dx, y: b.y + dy, rot: this.sim.turns(B[0]!.kind) ? b.rot : 0 })), set: Shade[] = to.map((q, i) => ({ ...B[i]!, ...q })), why = s.canMove(to), join = why || B[0]!.kind !== 'house' ? null : s.preview(set); ok = !why; bad = !!why
         m = why ?? (join && join.lots.length > B.length ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : msg('t.moveOk')); g = { k: 'set', set, ok, join }; if (ok) this.plan = () => s.relocate(to)
-      } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = this.sim.geo.inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !this.sim.geo.fix[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (this.sim.geo.inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? (a && a[0] < -5 !== h[0] < -5 ? msg('e.roadCross') : msg('e.roadNo')) : a ? (n ? msg('t.roadN', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => s.addRoad(p) }
+      } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = this.sim.geo.inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !this.sim.geo.fix[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (this.sim.geo.inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? s.noPath(idx(...a!), idx(...h)) : a ? (n ? msg('t.roadN', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => s.addRoad(p) }
       else { const a = this.drag ?? this.anchor ?? h, [L, R] = this.inRect(a, h); g = { k: 'rect', x0: a[0], y0: a[1], x1: h[0], y1: h[1] }; ok = L.length + R.length > 0; m = ok ? msg(R.length ? (L.length ? 't.delBR' : 't.delB') : 't.delR', { b: R.length, r: L.length }) : msg('e.delNone'); if (ok) this.plan = () => { let e: Msg | null = null; for (const id of R) e = s.remove(id) ?? e; s.delRoad(L); return e } }
     } else if (tool) { const e = tool.k === 'bld' ? s.short(tool.kind) : null; bad = !!e; m = e ?? (tool.k === 'road' ? msg('t.roadHow') : tool.k === 'del' ? msg('t.delHow') : tool.k === 'move' ? msg('t.moveHow') : msg(`n.${tool.kind}`)) }
     this.scene.ghost(g); const p = m ? { m, ok, bad } : null; if (JSON.stringify(p) !== JSON.stringify(ui.getState().pending)) ui.setState({ pending: p })
@@ -176,7 +182,7 @@ export class Game {
   private inRect(a: P2, b: P2): [number[], number[]] { const L: number[] = [], R = new Set<number>(), s = this.sim; for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) { if (!this.sim.geo.inside(x, y)) continue; const i = idx(x, y); if (s.road[i]) L.push(i); if (s.occ[i]! > 1) R.add(s.occ[i]!) } return [L, [...R]] }
   commit() {
     const p = this.plan, t = ui.getState().tool, h = this.hover
-    if (!p) { if (t?.k === 'bld' && h) { const n = DEFS[t.kind].size, x = h[0] - ((n - 1) >> 1), y = h[1] - ((n - 1) >> 1), e = this.sim.canPlace(t.kind, x, y); if (e) { this.fail(e); this.scene.flash(x, y, n, 0xc6492f) } } else { const q = ui.getState().pending; if (q?.bad) this.fail(q.m); else if (t?.k === 'del' && h) this.scene.flash(h[0], h[1], 1, 0xfff9ea) } return }
+    if (!p) { if (t?.k === 'bld' && h) { const n = DEFS[t.kind].size, x = h[0] - ((n - 1) >> 1), y = h[1] - ((n - 1) >> 1), e = this.sim.canPlace(t.kind, x, y); if (e) { this.fail(e); this.scene.flash(x, y, n, 0xc6492f) } } else { const q = ui.getState().pending; if (q?.bad) this.fail(q.m); else if (t?.k === 'road' && q) toast(q.m); else if (t?.k === 'del' && h) this.scene.flash(h[0], h[1], 1, 0xfff9ea) } return }
     this.plan = null; this.drag = this.anchor = null; const e = p(); if (ui.getState().touch) this.hover = null
     if (e) this.fail(e); else {
       sound.play(t?.k === 'del' ? 'del' : 'build'); if (t?.k === 'del') say('t.removed')
@@ -188,7 +194,7 @@ export class Game {
   cancel() { if (this.drag || this.anchor) { this.drag = this.anchor = null; this.refresh() } else if (ui.getState().tool) this.setTool(null); else this.select(0) }
 
   // ---------- 輸入 ----------
-  private aim(px: number, py: number): P2 { const t = this.scene.tileAt(px, py), k = ui.getState().tool; if (this.drops(k)) return t; const b = this.sim.blds.get(this.scene.pick(px, py)); return b && !this.sim.occ[this.sim.geo.inside(...t) ? idx(...t) : 0] ? [Math.min(b.x + b.n - 1, Math.max(b.x, t[0])), Math.min(b.y + b.n - 1, Math.max(b.y, t[1]))] : t }
+  private aim(px: number, py: number): P2 { const t = this.scene.tileAt(px, py), k = ui.getState().tool; if (this.drops(k)) return t; const b = this.sim.blds.get(this.scene.pick(px, py)); return b && (k?.k === 'road' || !this.sim.occ[this.sim.geo.inside(...t) ? idx(...t) : 0]) ? [Math.min(b.x + b.n - 1, Math.max(b.x, t[0])), Math.min(b.y + b.n - 1, Math.max(b.y, t[1]))] : t }
   private move(px: number, py: number) { const t = this.aim(px, py); if (this.hover && t[0] === this.hover[0] && t[1] === this.hover[1]) return; this.hover = t; if (ui.getState().tool) this.refresh() }
   private gap() { const [a, b] = [...this.ptr.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
   private input(c: HTMLCanvasElement) {
@@ -206,8 +212,8 @@ export class Game {
     })
     const up = (e: PointerEvent) => {
       const p = this.ptr.get(e.pointerId); if (!p) return; const multi = this.ptr.size > 1; this.ptr.delete(e.pointerId); if (multi || e.type === 'pointercancel') { this.drag = null; this.refresh(); return } const touch = e.pointerType !== 'mouse', { tool } = ui.getState()
-      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.wide && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else if (!id && this.sim.geo.inside(...q) && !this.sim.geo.wild(...q) && this.sim.shut(...q)) { this.select(0); toast(msg('e.area', { n: areaTier(...q) })) } else if (ui.getState().zmap && (id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))) this.pickZone((id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))!.id); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
-      if (!tool || this.drops(tool)) return; const a = this.drag, far = a && this.hover && (a[0] !== this.hover[0] || a[1] !== this.hover[1])
+      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.bubbleAt(e.offsetX, e.offsetY) || this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.wide && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else if (!id && this.sim.geo.inside(...q) && !this.sim.geo.wild(...q) && this.sim.shut(...q)) { this.select(0); toast(msg('e.area', { n: areaTier(...q) })) } else if (ui.getState().zmap && (id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))) this.pickZone((id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))!.id); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
+      if (!tool || this.drops(tool)) return; const a = this.drag, own = (q: P2) => (this.sim.geo.inside(...q) ? this.sim.occ[idx(...q)]! : 0), far = a && this.hover && !(own(a) && own(a) === own(this.hover)) && (a[0] !== this.hover[0] || a[1] !== this.hover[1])
       // 拖曳：放開就完成。點一下：先記起點，再點終點
       if (tool.k === 'road') { if (a && !far) { this.anchor = a; this.drag = null; this.refresh() } else { this.commit(); this.drag = this.anchor = null } }
       else if (touch) { this.anchor = this.anchor ?? a; this.drag = null; this.refresh() } else { this.commit(); this.drag = null }
@@ -221,7 +227,7 @@ export class Game {
       if (s.atlas) { if (k === 'escape' || k === 'o') this.atlas(false); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
       if (k === 'escape') { this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
-      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
+      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'j') this.flow(!s.flow); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })
   }

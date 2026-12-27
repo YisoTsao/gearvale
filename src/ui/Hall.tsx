@@ -3,6 +3,7 @@ import { t, type Key } from '../i18n'
 import { HELP, MAXT, WIDE, tierOf } from '../sim/hall'
 import { WONDER } from '../sim/world'
 import { I, Ico, thumb } from './App'
+import { storeUp } from './Flow'
 import { game } from './game'
 import { ui } from './store'
 
@@ -12,7 +13,7 @@ export const townKey = (n: number) => (n < WIDE ? `h.name.${n}` : `g.${n - WIDE 
 function perks(n: number): string[] {
   const a = tierOf(n - 1), b = tierOf(n), L: string[] = []; if (b.cap > a.cap) L.push(t('h.cap', { n: b.cap }))
   if (n === 2) L.push(t('h.area2')); if (n === 3) L.push(t('h.area3')); if (n === WIDE) L.push(t('h.area4', { n: b.lots })); else if (b.lots > a.lots) L.push(b.lots > 99 ? t('h.lotsAll') : t('h.lots', { n: b.lots }))
-  if (n === WIDE + 1) L.push(t('h.city')); L.push(t('h.help', { n: HELP })); return L
+  if (n > 1) L.push(storeUp(n - 1)); if (n === WIDE + 1) L.push(t('h.city')); L.push(t('h.help', { n: HELP })); return L
 }
 const Opens = ({ n }: { n: number }) => { const L = tierOf(n).opens; return L.length ? <div className="opens">{L.map((k) => <span key={k}><img src={thumb(k)} alt="" draggable={false} />{t(`b.${k}`)}</span>)}</div> : null }
 /** 條件一條一條列，達成的打勾 */
