@@ -3,6 +3,7 @@ import { CAB, DEFS, isPort, USES, USE_IDS, VANS, DOCK, ITEMS, MAX_CABS, maxOf, t
 import { LANGS, msg, t, time, tm, type Key } from '../i18n'
 import { ckx, cky, xOf } from '../sim/map'
 import { ORDERS, okey } from '../sim/orders'
+import type { Who } from '../sim/cast'
 import { LEARN, dock, type Bld } from '../sim/sim'
 import { capTier, floorFee, tierOf } from '../sim/hall'
 import { Atlas, CityTag, Port, Tower } from './Atlas'
@@ -24,6 +25,14 @@ export const I = ({ n, s = 22 }: { n: keyof typeof P; s?: number }) => <svg view
 const same = (a: Tool, b: Tool) => !!a && !!b && a.k === b.k && (a.k !== 'bld' || (b.k === 'bld' && a.kind === b.kind))
 const label = (q: NonNullable<Tool>) => (q.k === 'road' ? t('t.road') : q.k === 'bld' ? bn(q.kind) : t(q.k === 'move' ? 'p.move' : 't.del'))
 
+/** 角色的大頭照 */
+const Face = ({ w, s = 44 }: { w: Who; s?: number }) => <img className="face" src={`./a/c_${w}.webp`} width={s} height={s} alt="" draggable={false} />
+const Name = ({ w }: { w: Who }) => <b className="who">{t(`w.${w}`)}<i>{t(`j.${w}`)}</i></b>
+/** 點鎮民時頭上的對話泡泡 */
+function Talk() {
+  const q = ui((s) => s.talk); if (!q) return null
+  return <div key={q.id} className="p talk" role="status" ref={(e) => { game.bubble = e }}>{q.who && <Face w={q.who} s={56} />}<span>{q.who && <Name w={q.who} />}{t(q.k)}</span></div>
+}
 function Top() {
   ui((q) => q.rev); const s = game.sim, busy = s.busy, open = () => game.flow(!ui.getState().flow), bikes = s.carriers.filter((c) => c.bike).length
   return <button className="p stock" aria-label={t('u.stock')} onClick={open}>{(['ingot', 'tube'] as const).map((i) => { const a = s.stock[i], b = s.store(i); return <span key={i} className={a >= b ? 'full' : a >= b * NEAR ? 'near' : ''} title={`${t(`u.${i}`)}\n${t('u.cap', { a, b })}`}><Ico i={i} /><Num v={a} /><small>/{b}</small></span> })}<span title={t('u.men')}><I n="man" s={20} /><span>{busy}/<Num v={s.carriers.length} /></span></span>{(bikes > 0 || s.made.bike > 0) && <span title={t('u.bikes')}><Ico i="bike" /><Num v={bikes} /></span>}<I n="flow" s={18} /></button>
@@ -35,7 +44,7 @@ function Order() {
   if (!o) return <Goals open={open} />
   const L0 = [...(o.tier ? [{ ok: s.tier >= o.tier, x: t('h.step', { n: o.tier }) }] : []), ...o.steps.map((q, k) => ({ ok: q.ok(s), x: t(okey(s.order, k)) }))], next = L0.findIndex((q) => !q.ok), L = s.issues(), chain = upstream(o.item), cut = L.find((q) => chain.has(s.blds.get(q.b)!.kind)) ?? (next < 0 ? L.find((q) => s.blds.get(q.b)!.kind !== 'house') : undefined), lone = L.filter((q) => s.blds.get(q.b)!.kind === 'house'), full = [...chain].map((k) => DEFS[k as Kind].out!).find((i) => i !== o.item && s.store(i) > 0 && s.stock[i] >= s.store(i)), name = (id: number) => `@b.${s.blds.get(id)?.kind}`
   return <div className="p goal"><button className="gh" onClick={() => ui.setState({ orderOpen: !open })} aria-expanded={open}><b><Ico i={o.item} s={30} /><span className="ot">{t(okey(s.order, 't'))}</span><em><Num v={s.got} />/{o.n}</em></b><i className="bar"><i style={{ width: `${(s.got / o.n) * 100}%` }} /></i>
-    {open && <><small className="say">{t('o.say', { w: t(okey(s.order, 'w')), s: t(okey(s.order, 's')) })}</small>{L0.map(({ ok, x }, k) => <small key={k} className={`stp ${ok ? 'ok' : k === next ? 'now' : ''}`}><i>{ok ? <I n="ok" s={13} /> : k + 1}</i><span>{x}</span></small>)}</>}</button>
+    {open && <><small className="say"><Face w={o.by} /><span><Name w={o.by} /><span className="says">{t(okey(s.order, 's'))}</span></span></small>{L0.map(({ ok, x }, k) => <small key={k} className={`stp ${ok ? 'ok' : k === next ? 'now' : ''}`}><i>{ok ? <I n="ok" s={13} /> : k + 1}</i><span>{x}</span></small>)}</>}</button>
     {s.spare > 0 && <button className="give" onClick={() => game.give()}><Ico i={o.item} s={22} /><span>{t(s.stock[o.item] >= s.store(o.item) ? 'o.giveFull' : 'o.give', { n: s.spare, i: `@i.${o.item}` })}</span></button>}
     {open && <>{cut && <button className="cut" onClick={() => game.focus(cut.b)}><span role="status">{t(`d.${cut.k}Long`, { b: name(cut.b), s: name(cut.at), i: `@i.${cut.item}` })}</span><I n="pin" s={18} /></button>}
       {lone.length > 0 && <button className="why" onClick={() => game.focus(lone[0]!.b)}><I n="pin" s={16} /><span>{t('o.lone', { n: lone.length })}</span></button>}
@@ -145,11 +154,19 @@ function Menu() {
     <label className="chk"><input type="checkbox" checked={low} onChange={(e) => game.setPref({ low: e.target.checked })} />{t('m.low')}</label>
     <label className="chk"><input type="checkbox" checked={quick} onChange={(e) => game.setPref({ quick: e.target.checked })} />{t('m.quick')}</label>
     <p className="keys">{t(touch ? 'm.touch' : 'm.keys')}</p>
+    <button className="big" onClick={() => ui.setState({ menu: false, story: true })}>{t('m.story')}<small>{t('m.storyNote')}</small></button>
     <button className={`big ${sure ? 'bad' : ''}`} onClick={() => { if (sure) { ui.setState({ menu: false }); void game.reset() } else setSure(true) }}>{t(sure ? 'm.sure' : 'm.reset')}<small>{t(sure ? 'm.sureNote' : 'm.resetNote')}</small></button></div></div>
 }
+/** 開場三格漫畫：發生了什麼、鎮上變成怎樣、你是誰 */
+const Panels = () => <div className="panels">{([1, 2, 3] as const).map((i) => <figure key={i} style={{ animationDelay: `${(i - 1) * 0.45}s` }}><img src={`./a/c_story${i}.webp`} alt="" draggable={false} /><figcaption><b>{t(`st.${i}`)}</b>{t(`st.${i}x`)}</figcaption></figure>)}</div>
+/** 從選單重看：故事加上玩法說明 */
+function Story() {
+  if (!ui((q) => q.story)) return null; const C = [['smelt', 'g.a', 'g.aText'], ['house', 'g.b', 'g.bText'], ['bike', 'g.c', 'g.cText']] as const, off = () => ui.setState({ story: false })
+  return <div className="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) off() }}><div className="p dlg intro again" role="dialog" aria-label={t('m.story')}><header><b>{t('m.story')}</b><button onClick={off} aria-label={t('u.close')}><I n="x" /></button></header><Panels /><h2>{t('st.how')}</h2><div className="cards">{C.map(([k, h, x]) => <div key={k}><img src={thumb(k)} alt="" draggable={false} /><b>{t(h)}</b><small>{t(x)}</small></div>)}</div><button className="yes go" onClick={off}>{t('st.ok')}</button></div></div>
+}
 function Intro() {
-  if (!ui((q) => q.intro)) return null; const C = [['smelt', 'g.a', 'g.aText'], ['house', 'g.b', 'g.bText'], ['bike', 'g.c', 'g.cText']] as const
-  return <div className="veil"><div className="p dlg intro" role="dialog" aria-label={t('title')}><Lang /><h1>{t('title')}</h1><p>{t('g.text')}</p><div className="cards">{C.map(([k, h, x]) => <div key={k}><img src={thumb(k)} alt="" draggable={false} /><b>{t(h)}</b><small>{t(x)}</small></div>)}</div><button className="yes go" onClick={() => { ui.setState({ intro: false }); void game.save() }}>{t('g.go')}</button></div></div>
+  if (!ui((q) => q.intro)) return null
+  return <div className="veil"><div className="p dlg intro" role="dialog" aria-label={t('title')}><Lang /><h1>{t('title')}</h1><Panels /><p>{t('g.text')}</p><button className="yes go" onClick={() => { ui.setState({ intro: false }); void game.save() }}>{t('g.go')}</button></div></div>
 }
 /** 讀檔出狀況時先問玩家，不會自己重來 */
 function Gate() {
@@ -163,7 +180,7 @@ function SaveBar() {
 }
 function Reward() {
   const i = ui((q) => q.reward), up = ui((q) => q.stage); if (i === null || up) return null
-  return <div className="p banner" role="status"><small>{t('o.done')}</small><b>{t(okey(i, 't'))}</b><p><I n="plus" s={16} /><span><em>{t('o.get')}</em>{t(okey(i, 'get'))}</span></p><p><I n="home" s={16} /><span><em>{t('o.chg')}</em>{t(okey(i, 'chg'))}</span></p></div>
+  return <div className="p banner" role="status"><small>{t('o.done')}</small><b>{t(okey(i, 't'))}</b><div className="re"><Face w={ORDERS[i]!.by} s={72} /><span><Name w={ORDERS[i]!.by} />{t(okey(i, 're'))}</span></div><p><I n="plus" s={16} /><span><em>{t('o.get')}</em>{t(okey(i, 'get'))}</span></p><p><I n="home" s={16} /><span><em>{t('o.chg')}</em>{t(okey(i, 'chg'))}</span></p></div>
 }
 function Finale() {
   const won = ui((q) => q.won); if (!ui((q) => q.finale)) return null; if (won) return <Won />; const s = game.sim, B = [...s.blds.values()].filter((b) => b.kind !== 'hall'), mins = Math.round(s.tick / 1200), end = s.order >= ORDERS.length, title = t(end ? 'f.end' : 'f.bike')
@@ -178,12 +195,12 @@ function Debug() { const on = ui((q) => q.debug); ui((q) => q.rev); return on ? 
 export function App() {
   const el = useRef<HTMLDivElement>(null), s = ui(), once = useRef(false); useEffect(() => { if (once.current) return; once.current = true; game.start(el.current!).catch((e) => ui.setState({ fatal: String(e?.message ?? e) })) }, [])
   return <><div ref={el} className="stage" />
-    {!s.ready && <div className="boot"><h1>{t('title')}</h1><p>{s.fatal || t('u.boot')}</p>{!s.fatal && <i className="bar"><i style={{ width: `${s.load * 100}%` }} /></i>}</div>}
+    {!s.ready && <div className="boot"><img className="hero" src="./a/c_hero.webp" alt="" draggable={false} /><h1>{t('title')}</h1><p>{s.fatal || t('u.boot')}</p>{!s.fatal && <i className="bar"><i style={{ width: `${s.load * 100}%` }} /></i>}</div>}
     {s.ready && !s.intro && <div className={`hud ${s.touch ? 'touch' : ''}`}>
       <div className="tl"><CityTag /><Top /><Order /><Ready /></div>
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
         <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.hill && game.sim.geo.home && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.hill && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.world.open && <button className="p sq go2 map" onClick={() => game.atlas()} aria-label={t('r.map')} title={t('r.map')}><I n="globe" /></button>}{game.sim.wide && game.sim.geo.home && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
       <Inspector /><Land /><Zones /><Flow /><div className="bot"><Acts /><Dock /></div></div>}
     {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{s.debug && <Debug />}
-    <Menu />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
+    {s.ready && !s.intro && <Talk />}<Menu /><Story />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }

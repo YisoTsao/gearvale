@@ -1,8 +1,9 @@
-import { Scene, type Ghost, type Shade } from '../render/scene'
+import { Scene, type Ghost, type Person, type Shade } from '../render/scene'
 import { DEFS, MARKS, PORTS, USES, HOUSE_INGOTS, STATION_TUBES, type Item, type Kind } from '../sim/data'
 import { CH, WX, WY, ckAt, ckx, cky, idx } from '../sim/map'
 import { ORDERS, okey } from '../sim/orders'
 import { HILL, WIDE, areaTier, floorFee } from '../sim/hall'
+import { line } from '../sim/cast'
 import { spin, type Sim, type Bld, type Save, type Spot } from '../sim/sim'
 import { detect, msg, setLang, tm, type Lang, type Msg } from '../i18n'
 import { sound } from './audio'
@@ -54,10 +55,15 @@ export class Game {
   pickLand(k: number) { this.select(0); ui.setState({ land: k + 1 }); this.scene.lot(k) }
   openLand() { const k = ui.getState().land - 1; if (k < 0) return; if (this.act(this.sim.openLand(k), msg('t.opened'))) { sound.play('order'); this.select(0); this.scene.flash(WX + ckx(k) * CH, WY + cky(k) * CH, CH, 0xfff2c8); void this.save() } }
   private tick(dt: number) {
-    const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.world.step() } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush()
+    const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.world.step() } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush(); this.follow(dt)
     if ((this.uiAt += dt) > 200) { this.uiAt = 0; this.bump() }
     const K = this.keys; if (K.size) { this.scene.stay(); const q = dt * 1.1; this.scene.pan((K.has('a') || K.has('arrowleft') ? q : 0) - (K.has('d') || K.has('arrowright') ? q : 0), (K.has('w') || K.has('arrowup') ? q : 0) - (K.has('s') || K.has('arrowdown') ? q : 0)) }
   }
+  // ---------- 和鎮民說話 ----------
+  private man: Person | null = null; private said = 0; private hush = 0; /** 對話泡泡的元素，每一格跟著人移動 */ bubble: HTMLElement | null = null
+  talk(p: Person | null) { this.man = p; if (!p) { if (ui.getState().talk) ui.setState({ talk: null }); this.scene.talkAt(null); return } sound.play('tick'); this.select(0); this.hush = 5200; const n = this.said++; ui.setState({ talk: { who: p.who, k: line(p.who, this.sim.order, this.sim.geo.home, p.id + n), id: n } }) }
+  /** 泡泡跟著人走，不超出畫面 */
+  private follow(dt: number) { if (!this.man) return; const q = this.scene.talkAt(this.man), e = this.bubble; if (!q || (this.hush -= dt) < 0) { this.talk(null); return } if (e) { const w = e.offsetWidth / 2 + 8, x = Math.max(w, Math.min(this.scene.w - w, q.x)); e.style.transform = `translate(${Math.round(x)}px,${Math.round(Math.max(e.offsetHeight + 12, q.y))}px) translate(-50%,-100%)`; e.style.setProperty('--tip', `${Math.round(q.x - x)}px`) } }
   private flush() {
     const V = this.world.ev; if (V.length) { this.world.ev = []; this.news(V) }
     const E = this.sim.ev; if (!E.length) return; this.sim.ev = []; this.scene.events(E)
@@ -78,7 +84,7 @@ export class Game {
   }
   private swap(w: World) { this.world = w; this.enter() }
   /** 換成目前這座城市的畫面 */
-  private enter() { this.select(0); this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.was.o = -1; this.scene.trade = this.world; this.scene.wonder = this.world.phase; this.scene.reset(this.sim); this.home() }
+  private enter() { this.talk(null); this.select(0); this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.was.o = -1; this.scene.trade = this.world; this.scene.wonder = this.world.phase; this.scene.reset(this.sim); this.home() }
   // ---------- 世界地圖 ----------
   /** 打開世界地圖。port 是正要從哪個港站開航線 */
   atlas(on = !ui.getState().atlas, port = 0) { if (on && !this.world.open) return; this.setTool(null); this.select(0); if (on && ui.getState().zmap) this.zoneMap(false); ui.setState({ atlas: on, site: port ? '' : this.world.cur, port: port ? `${this.world.cur}:${port}` : '' }) }
@@ -107,10 +113,10 @@ export class Game {
       const at = await writeSave(JSON.stringify({ ...this.world.save(), set: { ...this.prefs } })); if (ui.getState().saveErr) say('s.back'); ui.setState({ savedAt: at, saveErr: false }); return true
     } catch { if (!ui.getState().saveErr) sound.play('err'); ui.setState({ saveErr: true }); return false }
   }
-  async reset() { this.swap(World.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null }); await this.save(true) }
+  async reset() { this.swap(World.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null, talk: null }); await this.save(true) }
 
   // ---------- 工具 ----------
-  setTool(t: Tool) { const no = t?.k === 'bld' && this.sim.lock(t.kind); if (no) { this.fail(no); if (!ui.getState().tool) return; t = null } this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
+  setTool(t: Tool) { const no = t?.k === 'bld' && this.sim.lock(t.kind); if (no) { this.fail(no); if (!ui.getState().tool) return; t = null } this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) { this.select(0); this.talk(null) } if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
   select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, fuse: -1, land: 0, zone: 0 }); this.scene.zoneSel = 0; this.scene.ghost(null); this.scene.lot(-1); this.scene.select(b ? id : 0) }
   fail(e: Msg) { toast(e, true); sound.play('err') }
   private act(e: Msg | null, ok?: Msg) { if (e) this.fail(e); else if (ok) toast(ok); this.bump(); this.refresh(); return !e }
@@ -212,7 +218,7 @@ export class Game {
     })
     const up = (e: PointerEvent) => {
       const p = this.ptr.get(e.pointerId); if (!p) return; const multi = this.ptr.size > 1; this.ptr.delete(e.pointerId); if (multi || e.type === 'pointercancel') { this.drag = null; this.refresh(); return } const touch = e.pointerType !== 'mouse', { tool } = ui.getState()
-      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.bubbleAt(e.offsetX, e.offsetY) || this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.wide && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else if (!id && this.sim.geo.inside(...q) && !this.sim.geo.wild(...q) && this.sim.shut(...q)) { this.select(0); toast(msg('e.area', { n: areaTier(...q) })) } else if (ui.getState().zmap && (id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))) this.pickZone((id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))!.id); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
+      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const on = this.scene.bubbleAt(e.offsetX, e.offsetY), man = on ? null : this.scene.personAt(e.offsetX, e.offsetY, touch ? 10 : 2); this.talk(man); if (man) return; const id = on || this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.wide && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else if (!id && this.sim.geo.inside(...q) && !this.sim.geo.wild(...q) && this.sim.shut(...q)) { this.select(0); toast(msg('e.area', { n: areaTier(...q) })) } else if (ui.getState().zmap && (id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))) this.pickZone((id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))!.id); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
       if (!tool || this.drops(tool)) return; const a = this.drag, own = (q: P2) => (this.sim.geo.inside(...q) ? this.sim.occ[idx(...q)]! : 0), far = a && this.hover && !(own(a) && own(a) === own(this.hover)) && (a[0] !== this.hover[0] || a[1] !== this.hover[1])
       // 拖曳：放開就完成。點一下：先記起點，再點終點
       if (tool.k === 'road') { if (a && !far) { this.anchor = a; this.drag = null; this.refresh() } else { this.commit(); this.drag = this.anchor = null } }
@@ -223,7 +229,7 @@ export class Game {
     addEventListener('keydown', (e) => {
       const s = ui.getState(); if (e.target instanceof HTMLInputElement) return; const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) this.redo(); else this.undo(); return } if (e.ctrlKey || e.metaKey || e.altKey) return
       if (k === 'f3') { e.preventDefault(); this.scene.perf.toggle(); ui.setState({ debug: this.scene.perf.on }); return }
-      if (s.intro || s.finale || s.menu || s.gate) { if (k === 'escape') ui.setState({ menu: false, finale: false }); return }
+      if (s.intro || s.finale || s.menu || s.gate || s.story) { if (k === 'escape') ui.setState({ menu: false, finale: false, story: false }); return }
       if (s.atlas) { if (k === 'escape' || k === 'o') this.atlas(false); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
       if (k === 'escape') { this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
