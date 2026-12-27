@@ -1,7 +1,7 @@
 /** 大地圖測試用：在新大陸蓋出 n 棟會運作的城市。只用 Sim 的公開方法，測試、命令列和瀏覽器都能用 */
 export function mega(s, n, spread = 1) {
   const W = 640, idx = (x, y) => (y + 252) * W + x + 56, xo = 72 + s.geo.x0 * 32, KIND = ['mine', 'smelt', 'house', 'gear', 'house', 'tube', 'house', 'rubber', 'tire', 'bike', 'house', 'smelt', 'house']
-  s.order = 9; s.step(); s.geo.at = ((f) => (x, y) => ({ ...f.call(s.geo, x, y), water: -1 }))(s.geo.at); let made = 0, k = 0
+  s.order = 9; s.tier = 4; s.step(); s.geo.at = ((f) => (x, y) => ({ ...f.call(s.geo, x, y), water: -1 }))(s.geo.at); let made = 0, k = 0
   const cells = []; for (let cy = s.geo.y0; cy <= s.geo.y1; cy++) for (let cx = Math.max(0, s.geo.x0); cx <= s.geo.x1; cx++) cells.push([cx, cy]); cells.sort((a, b) => a[0] + Math.abs(a[1]) * 1.01 - b[0] - Math.abs(b[1]) * 1.01)
   const rich = () => { for (const i of ['ingot', 'tube']) s.stock[i] = 99 }
   for (const [cx, cy] of cells) {

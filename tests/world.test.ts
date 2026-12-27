@@ -8,7 +8,7 @@ import { put, run } from './helpers'
 // @ts-expect-error 純 JS 工具
 import { mega } from '../tools/mega.mjs'
 const line = (s: Sim, x0: number, x1: number, y: number) => s.addRoad(Array.from({ length: x1 - x0 + 1 }, (_, i) => idx(x0 + i, y)))
-const rich = () => { const s = Sim.fresh(); s.order = 9; s.step(); s.stock.ingot = s.stock.tube = 999; return s }
+const rich = () => { const s = Sim.fresh(); s.order = 9; s.tier = 4; s.step(); s.stock.ingot = s.stock.tube = 999; return s }
 /** 世界上每種貨有多少：庫存、出貨區、手上、車上，加上正在加工的原料 */
 const total = (s: Sim) => { const n = bag(); for (const b of s.save().blds) for (const i of ITEMS) n[i] += b.inv[i] + (b.up?.[i] ?? 0); return n }
 describe('地形', () => {
@@ -21,7 +21,7 @@ describe('地形', () => {
   it('水面不能蓋也不能鋪路', () => { const g = new Geo(7); let n = 0; for (let y = -124; y < 131; y++) for (let x = 72; x < 327; x++) if (g.kind[idx(x, y)] === 2 || (!g.inside(x, y) && g.kind[idx(x, y)] === 2)) n++; expect(n).toBeGreaterThan(500) })
 })
 describe('開墾', () => {
-  it('委託完成前橋是關的；完成後第一塊直接開放', () => { const s = Sim.fresh(); s.stock.ingot = s.stock.tube = 99; s.step(); expect(s.open.size).toBe(0); expect(s.walk(idx(50, 19))).toBe(false); expect(s.place('house', 80, 14)?.k).toBe('e.wild'); s.order = 9; s.step(); expect([...s.open]).toEqual([ck(0, 0)]); expect(s.walk(idx(50, 19))).toBe(true) })
+  it('委託完成前橋是關的；完成後第一塊直接開放', () => { const s = Sim.fresh(); s.stock.ingot = s.stock.tube = 99; s.step(); expect(s.open.size).toBe(0); expect(s.walk(idx(50, 19))).toBe(false); expect(s.place('house', 80, 14)?.k).toBe('e.wild'); s.order = 9; s.tier = 4; s.step(); expect([...s.open]).toEqual([ck(0, 0)]); expect(s.walk(idx(50, 19))).toBe(true) })
   it('只能開墾相鄰的地，會扣資源，地價逐步上升', () => { const s = rich(), f = s.landFee(); expect(s.openLand(ck(3, 0))?.k).toBe('e.wildFar'); const a = s.stock.ingot; expect(s.openLand(ck(1, 0))).toBeNull(); expect(a - s.stock.ingot).toBe(f.ingot); expect(s.landFee().ingot).toBeGreaterThan(f.ingot); expect(s.openLand(ck(0, -1))).toBeNull(); s.stock.ingot = 0; expect(s.openLand(ck(0, 1))?.k).toBe('e.short.ingot') })
 })
 describe('跨區塊', () => {

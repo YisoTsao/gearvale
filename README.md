@@ -3,7 +3,7 @@
 整座平面城鎮就是一條生產線。劃街道、排工坊、加高樓層，把鐵礦做成腳踏車，再讓送貨員騎上自己做的腳踏車。
 
 - `bun install`、`bun run dev`、`bun run build`、`bun run test`
-- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）
+- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`hall.mjs`（鎮公所升級）
 - 效能：`node tools/bench.mjs`（畫面）、`node tools/bench-map.mjs`（大地圖畫面）、`bun tools/bench-cluster.ts`（分群）、`bun tools/bench-world.ts`（大地圖規則）、`bun tools/bench-trade.ts`（六座城市）；遊戲裡按 F3 開除錯面板
 - 進度看 `PROJECT_STATUS.md`，世界擴展 V2 的設計看 `docs/WORLD_V2_DESIGN.md`
 - 規則 `src/sim`（純邏輯，每秒 20 步，可重現），畫面 `src/render`（PixiJS 8），介面 `src/ui`（React）
@@ -12,7 +12,7 @@
 - 字型：`tools/font.py <chiron-goround-tc 的 files 資料夾>`，新增中文字後要重跑。用 `@fontsource/chiron-goround-tc` 5.x，6.0.0 的中文檔沒有英數字
 
 ## 目前範圍
-有：小鎮與礦山、9 個委託、民宅與工坊融合、過橋開墾新大陸、貨運站、七種分區與地標、六座城市、河港／火車／飛機／長途貨運、以物易物、六個發展階段、世界工程、存檔（舊版存檔會自動轉換）、觸控、中英文。
+有：小鎮與礦山、9 個委託、鎮公所 9 級與小鎮分段擴大、民宅與工坊融合、過橋開墾新大陸、貨運站、七種分區與地標、六座城市、河港／火車／飛機／長途貨運、以物易物、六個發展階段、世界工程、存檔（舊版存檔會自動轉換）、觸控、中英文。
 沒有：電車、水管、天橋、輸送帶、貨幣、CrazyGames SDK。
 
 - 文字：玩家看得到的字一律放 `src/i18n/zh.ts` 和 `en.ts`，用 `t('key')` 取用；`@key` 的代入值會跟著語言換。`tests/i18n.test.ts` 會擋下兩邊 key 不一致和寫死的文字
@@ -23,6 +23,7 @@
 - 屋頂染色：圖集裡 `名稱~` 是屋頂的染色層，顏色在 `house.ts` 的 `ROOFS`
 - 建築融合：排列和配方在 `src/sim/merge.ts`，分群在 `cluster.ts`，拼圖在 `src/render/house.ts`，圖由 `tools/art/merge_sprites.py all` 產生。只重做建築圖、不動底圖時用 `tools/pack.py --sprites`
 - 世界：`sim/geo.ts` 地形、`sim/zone.ts` 分區、`sim/world.ts` 多城市與貿易、`sim/fuse.ts` 工坊融合，都是資料表加規則；一棟大房子的上限是 `merge.ts` 的 `MAX_LOTS`
+- 鎮公所：每級的條件、材料、開放的建物、建物等級上限、土地都在 `sim/hall.ts` 的 `TIERS`；升級只加高同一種建物
 - 操作：O 世界地圖、R 轉向、G 整群搬移、Z 復原、Shift+Z 或 Ctrl+Y 重做
 
 - 建築造型：`town_sprites.py` 的 `fine()`（樓層）和 `fineroof()`（屋頂）；煙囪位置改了要同步 `scene.ts` 的 `CHIM`

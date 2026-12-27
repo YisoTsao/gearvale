@@ -1,8 +1,9 @@
 import { Scene, type Ghost, type Shade } from '../render/scene'
-import { DEFS, FLOOR_TUBES, MARKS, PORTS, USES, HOUSE_INGOTS, STATION_TUBES, type Item, type Kind } from '../sim/data'
+import { DEFS, MARKS, PORTS, USES, HOUSE_INGOTS, STATION_TUBES, type Item, type Kind } from '../sim/data'
 import { CH, WX, WY, ckAt, ckx, cky, idx } from '../sim/map'
-import { OPEN_MT, OPEN_WILD, ORDERS, okey } from '../sim/orders'
-import { spin, type Sim, type Bld, type FloorKind, type Save, type Spot } from '../sim/sim'
+import { ORDERS, okey } from '../sim/orders'
+import { HILL, WIDE, areaTier, floorFee } from '../sim/hall'
+import { spin, type Sim, type Bld, type Save, type Spot } from '../sim/sim'
 import { detect, msg, setLang, tm, type Lang, type Msg } from '../i18n'
 import { sound } from './audio'
 import { claimWriter, keepBad, readSet, readSetSync, readSlots, writeSave, writeSet, type Settings } from './storage'
@@ -20,7 +21,7 @@ export const TABS: Record<Tab, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube
 export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); return [all[0]!, ...TABS[tab].filter((kind) => kind !== 'station' || game.sim.geo.home).map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
 /** 分區的名字：玩家取的，或名稱庫裡的 */
 export const zoneKey = (z: Pick<Zone, 'id' | 'use' | 'name'>) => z.name || `@z.${z.use}.${(z.id - 1) % NAMES}`
-export const toolsNow = () => { const o = game.sim.order; return [...TOOLS, ...(o >= OPEN_MT ? MT_TOOLS.filter((q) => q.key !== '0' || game.sim.geo.home) : []), ...(o >= OPEN_WILD ? WILD_TOOLS : [])] }
+export const toolsNow = () => { const s = game.sim; return [...TOOLS, ...(s.hill ? MT_TOOLS.filter((q) => q.key !== '0' || game.sim.geo.home) : []), ...(s.wide ? WILD_TOOLS : [])] }
 type P2 = [number, number]
 export class Game {
   scene = new Scene(); world = World.fresh(); /** 正在看的城市 */ get sim(): Sim { return this.world.sim } private acc = 0; private uiAt = 0
@@ -60,7 +61,7 @@ export class Game {
   private flush() {
     const V = this.world.ev; if (V.length) { this.world.ev = []; this.news(V) }
     const E = this.sim.ev; if (!E.length) return; this.sim.ev = []; this.scene.events(E)
-    for (const e of E) if (e.t === 'got') sound.play('got'); else if (e.t === 'zone') { if (e.up) { const z = this.sim.zone(e.id); if (z) { say('z.new', { z: zoneKey(z) }); sound.play('order') } } else if (e.use) say('z.gone', { z: zoneKey({ id: e.id, use: e.use, name: e.name ?? '' }) }) } else if (e.t === 'order') { reward(e.i); sound.play('order'); void this.save(); if (e.i === 4 || e.i === ORDERS.length - 1) setTimeout(() => ui.setState({ finale: true }), 6800); if (e.i === OPEN_MT - 1) setTimeout(() => this.hill(), 2500); else if (!ui.getState().tool && !this.ptr.size) { const st = this.sim.lines[0] && this.sim.blds.get(this.sim.lines[0].b); this.scene.tour(...(e.i === 6 && st ? [st.x + 1, st.y + 1] as const : e.i === 8 ? [-9, 18] as const : [19, 19] as const)) } }
+    for (const e of E) if (e.t === 'got') sound.play('got'); else if (e.t === 'zone') { if (e.up) { const z = this.sim.zone(e.id); if (z) { say('z.new', { z: zoneKey(z) }); sound.play('order') } } else if (e.use) say('z.gone', { z: zoneKey({ id: e.id, use: e.use, name: e.name ?? '' }) }) } else if (e.t === 'order') { reward(e.i); sound.play('order'); void this.save(); if (e.i === 4 || e.i === ORDERS.length - 1) setTimeout(() => ui.setState({ finale: true }), 6800); if (!ui.getState().tool && !this.ptr.size) { const st = this.sim.lines[0] && this.sim.blds.get(this.sim.lines[0].b); this.scene.tour(...(e.i === 6 && st ? [st.x + 1, st.y + 1] as const : e.i === 8 ? [-9, 18] as const : [19, 19] as const)) } }
   }
   /** 測試用：快轉 */
   fast(sec: number) { for (let i = 0; i < sec * 20; i++) this.world.step(); this.flush(); this.bump() }
@@ -88,7 +89,7 @@ export class Game {
   unroute(id: number) { this.world.delRoute(id); say('r.closed'); sound.play('del'); this.bump() }
   pauseRoute(id: number) { const r = this.world.routes.find((q) => q.id === id); if (r) { r.on = !r.on; sound.play('tick'); this.bump() } }
   private news(L: WorldEv[]) {
-    for (const e of L) if (e.t === 'stage') { ui.setState({ stage: e.n }); setTimeout(() => ui.setState((s) => (s.stage === e.n ? { stage: 0 } : {})), 9000); sound.play('order'); void this.save() } else if (e.t === 'city') { say('r.city', { c: `@v.${e.id}` }); sound.play('order'); void this.save() } else if (e.t === 'deal') { say('r.dealOk', { c: `@v.${e.id}`, i: `@i.${e.item}`, n: e.n }); sound.play('got') }
+    for (const e of L) if (e.t === 'tier') { this.select(0); ui.setState({ stage: e.n }); setTimeout(() => ui.setState((s) => (s.stage === e.n ? { stage: 0 } : {})), 10000); sound.play('order'); void this.save(); if (this.world.cur === 'home') { if (e.n === HILL) setTimeout(() => this.hill(), 2500); else if (e.n === WIDE) setTimeout(() => this.wild(), 2500); else if (e.n === 2) this.scene.tour(33, 20) } } else if (e.t === 'city') { say('r.city', { c: `@v.${e.id}` }); sound.play('order'); void this.save() } else if (e.t === 'deal') { say('r.dealOk', { c: `@v.${e.id}`, i: `@i.${e.item}`, n: e.n }); sound.play('got') }
       else if (e.t === 'wonder') { this.scene.wonder = this.world.phase; this.scene.touch(); say('r.wonder', { n: e.n }); sound.play('order'); void this.save(); if (e.n >= 3) setTimeout(() => ui.setState({ finale: true, won: true, atlas: false }), 5000) }
   }
   async retryRead() { ui.setState({ gate: null }); const s = await this.restore(); if (s) { this.hold = false; this.swap(s); ui.setState({ intro: false, saveErr: false }) } else if (!ui.getState().gate) ui.setState({ intro: true }) }
@@ -109,8 +110,8 @@ export class Game {
   async reset() { this.swap(World.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null }); await this.save(true) }
 
   // ---------- 工具 ----------
-  setTool(t: Tool) { this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.gate[t.kind] ?? this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
-  select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, adding: false, fuse: -1, land: 0, zone: 0 }); this.scene.zoneSel = 0; this.scene.ghost(null); this.scene.lot(-1); this.scene.select(b ? id : 0) }
+  setTool(t: Tool) { const no = t?.k === 'bld' && this.sim.lock(t.kind); if (no) { this.fail(no); if (!ui.getState().tool) return; t = null } this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) this.select(0); if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
+  select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, fuse: -1, land: 0, zone: 0 }); this.scene.zoneSel = 0; this.scene.ghost(null); this.scene.lot(-1); this.scene.select(b ? id : 0) }
   fail(e: Msg) { toast(e, true); sound.play('err') }
   private act(e: Msg | null, ok?: Msg) { if (e) this.fail(e); else if (ok) toast(ok); this.bump(); this.refresh(); return !e }
   undo() { this.act(this.sim.undo(), msg('t.undone')) }
@@ -125,9 +126,12 @@ export class Game {
   moveSel() { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; if (b.kind === 'hall') { this.fail(msg('e.hallMove')); return } this.setTool({ k: 'move', ids: this.sim.members(b.id).map((q) => q.id) }) }
   splitSel() { const w = this.sim.recipe(ui.getState().sel); if (this.act(this.sim.split(ui.getState().sel), msg(w ? 't.unfused' : 't.split'))) sound.play('del') }
   mergeSel() { const id = ui.getState().sel; if (this.act(this.sim.merge(id))) { sound.play('build'); const g = this.sim.group(id); if (g) say('t.joined', { c: `@c.${g.shape}` }) } }
-  addFloor(k: FloorKind) { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; const L = this.sim.lows(b.id), home = b.kind === 'house'; if (this.act(home ? this.sim.raiseAll(b.id) : this.sim.addFloor(b.id, k), msg('t.floorUpCost', { b: this.label(b.id), n: L[0]!.floors.length, c: FLOOR_TUBES * L.length }))) { ui.setState({ adding: false }); sound.play('floor') } }
-  /** 打開加層選單；鋼管不夠就說還缺多少 */
-  askFloor(one: FloorKind | null) { const e = this.sim.short('floor', this.sim.lows(ui.getState().sel).length); if (e) this.fail(e); else if (one) this.addFloor(one); else ui.setState({ adding: true }) }
+  /** 選到的建物升一級；只會加高自己，不會變成別種 */
+  addFloor() { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; const L = this.sim.lows(b.id), n = L[0]!.floors.length + 1; if (this.act(b.kind === 'house' ? this.sim.raiseAll(b.id) : this.sim.addFloor(b.id), msg('t.floorUpCost', { b: b.kind === 'house' ? this.label(b.id) : `@b.${b.kind}`, n, c: floorFee(n) * L.length }))) sound.play('floor') }
+  /** 升級鎮公所 */
+  upgradeHall() { if (this.act(this.world.upgrade())) this.flush() }
+  /** 去看起始小鎮的鎮公所 */
+  seeHall() { if (this.world.cur !== 'home') this.visit('home'); this.setTool(null); const h = this.sim.hall; this.scene.center(h.x + 2, h.y + 2, Math.max(this.scene.cam.z, 0.7)); this.select(h.id) }
   dropFloor() { if (this.act(this.sim.blds.get(ui.getState().sel)?.kind === 'house' ? this.sim.lowerAll(ui.getState().sel) : this.sim.dropFloor(ui.getState().sel), msg('t.removed'))) sound.play('del') }
   removeSel() { const id = ui.getState().sel; if (this.act(this.sim.removeAll(id), msg('t.removed'))) { this.select(0); sound.play('del') } }
   /** 這棟叫什麼：融合後用整棟的名字 */
@@ -202,7 +206,7 @@ export class Game {
     })
     const up = (e: PointerEvent) => {
       const p = this.ptr.get(e.pointerId); if (!p) return; const multi = this.ptr.size > 1; this.ptr.delete(e.pointerId); if (multi || e.type === 'pointercancel') { this.drag = null; this.refresh(); return } const touch = e.pointerType !== 'mouse', { tool } = ui.getState()
-      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.order >= OPEN_WILD && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else if (ui.getState().zmap && (id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))) this.pickZone((id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))!.id); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
+      if (p.pan) { if (p.moved) return; if (p.b === 2) this.cancel(); else if (this.drops(tool)) { this.hover = this.aim(e.offsetX, e.offsetY); this.refresh() } else if (p.b === 0) { const id = this.scene.pick(e.offsetX, e.offsetY), q = this.scene.tileAt(e.offsetX, e.offsetY); sound.play('tick'); if (!id && this.sim.wide && this.sim.shut(...q)) this.pickLand(ckAt(...q)); else if (!id && this.sim.geo.inside(...q) && !this.sim.geo.wild(...q) && this.sim.shut(...q)) { this.select(0); toast(msg('e.area', { n: areaTier(...q) })) } else if (ui.getState().zmap && (id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))) this.pickZone((id ? this.sim.zoneFor(id) : this.scene.zoneTile(...q))!.id); else { this.select(id); if (!id) this.scene.flash(q[0], q[1], 1, 0xfff9ea) } } return }
       if (!tool || this.drops(tool)) return; const a = this.drag, far = a && this.hover && (a[0] !== this.hover[0] || a[1] !== this.hover[1])
       // 拖曳：放開就完成。點一下：先記起點，再點終點
       if (tool.k === 'road') { if (a && !far) { this.anchor = a; this.drag = null; this.refresh() } else { this.commit(); this.drag = this.anchor = null } }
@@ -216,11 +220,11 @@ export class Game {
       if (s.intro || s.finale || s.menu || s.gate) { if (k === 'escape') ui.setState({ menu: false, finale: false }); return }
       if (s.atlas) { if (k === 'escape' || k === 'o') this.atlas(false); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
-      if (k === 'escape') { if (s.adding) ui.setState({ adding: false }); else this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
-      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.order >= OPEN_MT) this.zoneMap(); else if (k === 'n' && this.sim.order >= OPEN_WILD && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
+      if (k === 'escape') { this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
+      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })
   }
 }
 export const game = new Game()
-export { FLOOR_TUBES, HOUSE_INGOTS, STATION_TUBES }
+export { HOUSE_INGOTS, STATION_TUBES }

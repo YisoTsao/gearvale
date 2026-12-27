@@ -3,7 +3,8 @@ import { Application, type BufferImageSource, Container, Graphics, type ImageSou
 import { t as tr } from '../i18n'
 import { DEFS, USES, DX, DY, type Craft, type Item, type Kind } from '../sim/data'
 import { BRIDGE, CH, FOUNT, MT, N, PLAZA, TREES, WX, WY, ck, ckAt, ckx, cky, cxOf, idx, inMt, xOf, yOf, type Tree } from '../sim/map'
-import { OPEN_MT, OPEN_WILD, POWERED } from '../sim/orders'
+import { POWERED } from '../sim/orders'
+import { boundsOf, HILL as HILL_AT, tierOf } from '../sim/hall'
 import { noise, type Bio } from '../sim/geo'
 import { policyOf, type Zone } from '../sim/zone'
 import { Land, farChunk, veil } from './land'
@@ -36,7 +37,7 @@ const CHIM: Record<string, [number, number, number][]> = { smelt: [[-0.8, 0.68, 
 /** 預覽用的建築：還沒蓋下去，或正要搬過去 */
 export type Shade = Lot
 export type Ghost = { k: 'set'; set: Shade[]; ok: boolean; join: { c: Cluster; lots: Lot[] } | null } | { k: 'road'; path: number[]; ok: boolean } | { k: 'rect'; x0: number; y0: number; x1: number; y1: number } | null
-const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : DEFS[k].top ? DEFS[k].top! : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? 5 : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
+const topOf = (k: Kind, f: number) => (k === 'station' ? 3.9 : DEFS[k].top ? DEFS[k].top! + (DEFS[k].rise ?? 0) * (f - 1) : k === 'mine' || k === 'copper' ? 2.6 + 0.75 * (f - 1) : k === 'rubber' ? 1.1 + 1.22 * (f - 1) : k === 'hall' ? [3.2, 4.6, 5, 6.5, 6.8][f - 1]! : 0.1 + f * FH + (k === 'smelt' ? 0.9 : 0.65))
 const MEADOW: Record<Bio, string[]> = { green: ['daisy', 'poppy', 'tulip', 'lavender', 'cosmos', 'bluebell', 'buttercup', 'mix', 'hydrangea', 'clover', 'fern'], autumn: ['mushroom', 'cosmos', 'fern', 'buttercup', 'mix'], desert: ['buttercup', 'poppy'], snow: ['bluebell', 'daisy'] }
 interface BV { c: Container; sh: Sprite | null; key: string; pop: number; bub: Container | null; bk: string; puff: number; glow: Sprite; bad: number; show: Show | null; /** 造型：變了才彈一下，只換門窗不彈 */ form: string; floors: number; /** 屬於哪一種融合造型 */ team: string; /** 沒變就不用重算造型 */ sig: string; g: Cluster | undefined; smoke: Model['smoke'] }
 interface Tile { x: number; y: number; w: number; h: number; s: Sprite | null; src: ImageSource | null; on: boolean; /** 還沒載到清楚的圖塊前先墊著的那一塊 */ low: Sprite }
@@ -55,7 +56,7 @@ export class Scene {
   private pets: Walk[] = []; private jets: Sprite[] = []; private birds: { s: Sprite[]; x: number; y: number; vx: number; vy: number; wait: number }[] = []; private wing!: Texture; private hintL = new Container(); private hintG = new Graphics()
   /** 區塊：near 是要畫細節的，far 是縮很小時只畫色塊的；離開畫面就卸下圖片，經濟資料一直留在模擬裡 */
   private land: Land | null = null; private near = new Set<number>(); private spans: { k: number; cx: number; cy: number; u0: number; u1: number; v0: number; v1: number }[] = []; private woods = new Map<number, { s: Sprite; i: number }[]>(); private wroad = new Map<number, { g: Graphics; h: number }>(); private wroadL = new Container(); private farL = new Container(); private farV = new Map<number, { g: Graphics; h: string }>(); private veilL = new Container(); private veilAt = ''; private dirty = false; far = false; private known = new Set<number>(); private rough = 0; private tuft!: ImageSource; private noise!: BufferImageSource; private water!: Water
-  get geo() { return this.sim.geo } get open() { return this.sim.order >= OPEN_WILD }
+  get geo() { return this.sim.geo } get open() { return this.sim.wide } /** 這棟有多高；鎮公所看等級的外觀 */ private tall(b: Bld) { return topOf(b.kind, b.kind === 'hall' ? this.hallLook : b.floors.length) } private get hallLook() { return tierOf(this.sim.tier).look }
   /** 世界工程蓋到第幾期 */ wonder = 0; /** 所有城市和運送單：畫港站的車船用 */ trade: World | null = null
   /** 除錯用：載入了幾個區塊、幾張遠景 */
   loaded() { return { near: this.near.size, far: this.farV.size, woods: this.woods.size } }
@@ -68,7 +69,7 @@ export class Scene {
     this.ground.position.set(GX, GY); const k = GW / A.gw, q = L.g.width / A.gw
     for (let y = 0; y < A.gh; y += A.gc) for (let x = 0; x < A.gw; x += A.gc) { const low = new Sprite(new Texture({ source: L.g, frame: new Rectangle(x * q, y * q, Math.min(A.gc, A.gw - x) * q, Math.min(A.gc, A.gh - y) * q) })); low.position.set(x * k, y * k); low.scale.set(k / q); this.ground.addChild(low); this.tiles.push({ x: Math.max(0, x - 1) * k, y: Math.max(0, y - 1) * k, w: A.gc * k, h: A.gc * k, s: null, src: null, on: false, low }) }
     this.soft = softTex('255,255,255'); this.noise = noiseTex(); const [tf, fd, mk] = await Promise.all([load('tufts.webp'), img('water.webp'), load('fall.webp', false)]); this.tuft = tf; this.water = new Water(this.noise, fd, mk, this.soft); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
-    this.world.addChild(this.water.river, this.ground, this.water.top, this.roadG, this.wroadL, this.farL, this.hintL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.veilL, this.zoneL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
+    this.world.addChild(this.water.river, this.ground, this.water.top, this.roadG, this.wroadL, this.farL, this.hintL, this.townL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.signL, this.veilL, this.zoneL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.bldGlow); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
     this.raise(); for (const t of TREES) { const q = this.plant(t); if (q) this.trees.push(q) } const taken = new Set(this.trees.map((t) => t.i)); for (const [x0, y0, x1, y1] of [[0, 0, N - 1, N - 1], [MT.x0, MT.y0, MT.x1, MT.y1]] as const) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const q = taken.has(idx(x, y)) ? null : this.bloom(x, y); if (q) this.trees.push(q) }
     const F = FOUNT.x + 1, G = FOUNT.y + 1; this.objs.addChild(this.mk('fount', F, G)); this.spin = this.mk('spin_0', F, G); this.spin.zIndex += 0.1; this.objs.addChild(this.spin)
     for (const [x, y, s] of [[16.6, 21.55, 1], [23.4, 21.55, 1], [16.6, 16.45, 1], [23.4, 16.45, 1]] as const) { const b = this.mk('bench', x, y); b.scale.x *= s; this.objs.addChild(b) }
@@ -78,7 +79,7 @@ export class Scene {
     this.hintL.addChild(this.hintG); this.lively()
     this.app.ticker.add((tk) => this.frame(Math.min(100, tk.deltaMS))); this.app.renderer.on('resize', () => { this.pan(0, 0) })
   }
-  reset(sim: Sim) { this.sim = sim; this.calm = true; this.cellAt = this.roadAt = ''; this.strip(); this.raise(); this.moved = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const L of this.fleet.values()) for (const s of L) s.destroy(); this.fleet.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
+  reset(sim: Sim) { this.sim = sim; this.calm = true; this.cellAt = this.roadAt = this.townAt = ''; this.strip(); this.raise(); this.moved = true; for (const b of this.bv.values()) this.kill(b); this.bv.clear(); for (const c of this.cv.values()) c.c.destroy({ children: true }); this.cv.clear(); for (const L of this.fleet.values()) for (const s of L) s.destroy(); this.fleet.clear(); for (const l of this.lv.values()) this.unline(l); this.lv.clear(); for (const q of this.mist.children) q.alpha = 0.72;  this.links.clear(); this.topo = this.stage = -1; this.sel = 0; for (const w of [...this.walks, ...this.pets]) w.s.destroy(); this.walks = []; this.pets = [] }
   /** 一棵樹或一塊石頭 */
   private plant(t: Tree): { s: Sprite; i: number } | null { const n = t.k === 'o' ? `rock_${t.v % 3}` : t.k === 'f' ? `sap_${t.v % 3}` : t.k === 'c' ? `crock_${t.v % 3}` : t.k === 'p' ? `${WOOD[this.geo.bio]?.[(t.v % 3) + 3] ?? ['t_pine', 't_pine', 't_leaf2'][t.v % 3]}_${t.v % 3}` : `${WOOD[this.geo.bio]?.[t.v % 6] ?? ['t_leaf1', 't_leaf3', 't_pink', 't_leaf2', 't_leaf1', 't_pine'][t.v % 6]}_${t.v % 3}`; if (!this.spr[n]) return null; const s = this.mk(n, t.x + 0.5 + t.dx, t.y + 0.5 + t.dy); this.objs.addChild(s); return { s, i: idx(t.x, t.y) } }
   /** 花叢：成片長在一起，每一片以一兩種花為主；位置由座標決定，蓋東西時自動讓開 */
@@ -103,7 +104,7 @@ export class Scene {
   toScreen(x: number, y: number, z = 0) { const [a, b] = this.px(x, y, z); return { x: (a - this.cam.x) * this.cam.z + this.w / 2, y: (b - this.cam.y) * this.cam.z + this.h / 2 } }
   private un(px: number, py: number, z: number): [number, number] { const a = ((px - this.w / 2) / this.cam.z + this.cam.x) / HX, b = ((py - this.h / 2) / this.cam.z + this.cam.y + z * HZ) / HY; return [(a + b) / 2, (a - b) / 2] }
   tileAt(px: number, py: number): [number, number] { const [u, v] = this.un(px, py, HILL); if (this.geo.home && u < -8 && v > MT.y0 - 3 && v < MT.y1 + 4) return [Math.floor(u), Math.floor(v)]; const [x, y] = this.un(px, py, 0); return [Math.floor(x), Math.floor(y)] }
-  pick(px: number, py: number): number { for (let z = 4.5; z >= 0; z -= 0.12) for (const h of [HILL, 0]) { const [x, y] = this.un(px, py, z + h), a = Math.floor(x), b = Math.floor(y); if (!this.geo.inside(a, b) || (this.geo.home && inMt(a, b)) !== h > 0) continue; const q = this.sim.blds.get(this.sim.occ[idx(a, b)]!); if (q && z <= topOf(q.kind, q.floors.length)) return q.id } return 0 }
+  pick(px: number, py: number): number { for (let z = 6.9; z >= 0; z -= 0.12) for (const h of [HILL, 0]) { const [x, y] = this.un(px, py, z + h), a = Math.floor(x), b = Math.floor(y); if (!this.geo.inside(a, b) || (this.geo.home && inMt(a, b)) !== h > 0) continue; const q = this.sim.blds.get(this.sim.occ[idx(a, b)]!); if (q && z <= this.tall(q)) return q.id } return 0 }
 
   // ---------- 鏡頭 ----------
   /** 鏡頭能去的範圍：前期只在手繪底圖裡；過橋之後包含開墾過的地和外圍一圈 */
@@ -125,17 +126,17 @@ export class Scene {
   /** 換語言後重畫地圖上的文字 */
   /** 外觀要重排，但建築沒變（例如換了政策） */
   touch() { this.dirty = true }
-  relabel() { this.zoneTag++; for (const v of this.bv.values()) { v.bk = ''; v.bub?.destroy({ children: true }); v.bub = null } this.bubbles() }
+  relabel() { this.zoneTag++; this.townAt = ''; for (const v of this.bv.values()) { v.bk = ''; v.bub?.destroy({ children: true }); v.bub = null } this.bubbles() }
   center(x: number, y: number, z?: number) { this.fly = null; const [a, b] = this.px(x, y); this.cam.x = a; this.cam.y = b; if (z) this.cam.z = z; this.pan(0, 0) }
 
   // ---------- 地圖與建築 ----------
   private rebuild() {
-    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order; this.dirty = false; this.scan(); this.roads(); const by = s.byChunk(), here: Bld[] = []; for (const k of this.near) { const L = by.get(k); if (L) here.push(...L) } const Y = yards(s, here); for (const L of [this.trees, ...this.woods.values()]) for (const t of L) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => this.geo.inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = (L !== this.trees || this.geo.home) && !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
+    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order * 10 + s.tier; this.dirty = false; this.fence(); this.scan(); this.roads(); const by = s.byChunk(), here: Bld[] = []; for (const k of this.near) { const L = by.get(k); if (L) here.push(...L) } const Y = yards(s, here); for (const L of [this.trees, ...this.woods.values()]) for (const t of L) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => this.geo.inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = (L !== this.trees || this.geo.home) && !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
     for (const [id, v] of this.bv) { const b = s.blds.get(id); if (b && this.near.has(ckAt(b.x, b.y))) continue; if (!b) this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
     const was = new Set(this.bv.keys()), first = !this.bv.size || this.calm; let left = first ? 900 : 60
     for (const b of here) {
-      const g = s.group(b.id), sig = `${b.x},${b.y},${b.rot},${b.v},${b.floors.join()},${s.roads}${b.kind === 'wonder' ? `,w${this.wonder}` : ''}`, h = this.bv.get(b.id); if (h && h.sig === sig && h.g === g) continue; const novel = !h && !this.known.has(b.id); if (!h && !novel && left-- <= 0) { this.dirty = true; continue }
-      const m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}${b.kind === 'wonder' ? this.wonder : ''}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}${b.kind === 'wonder' ? this.wonder : ''}`; let v = h; if (v?.key === key) { v.sig = sig; v.g = g; continue }
+      const g = s.group(b.id), sig = `${b.x},${b.y},${b.rot},${b.v},${b.floors.join()},${s.roads}${b.kind === 'wonder' ? `,w${this.wonder}` : b.kind === 'hall' ? `,h${this.hallLook}` : ''}`, h = this.bv.get(b.id); if (h && h.sig === sig && h.g === g) continue; const novel = !h && !this.known.has(b.id); if (!h && !novel && left-- <= 0) { this.dirty = true; continue }
+      const m = b.kind === 'house' || g ? this.house(b) : null, key = `${b.x},${b.y}:${m ? `${m.tint}${m.parts.map((q) => q.n).join()}` : b.floors.join()}${b.kind === 'wonder' ? this.wonder : b.kind === 'hall' ? this.hallLook : ''}`, form = `${b.x},${b.y},${b.rot},${b.v},${b.floors.length},${g ? `${g.shape}${g.look}${g.rot}` : ''}${b.kind === 'wonder' ? this.wonder : b.kind === 'hall' ? this.hallLook : ''}`; let v = h; if (v?.key === key) { v.sig = sig; v.g = g; continue }
       const fresh = this.t > 500 && !this.calm && (v ? v.form !== form : novel), F = b.floors.length, old = v?.floors ?? 0, still = v?.form.startsWith(`${b.x},${b.y},${b.rot},`), team = `${g ? `${g.shape}${g.look}` : ''}`
       // 新蓋的從地基開始；加高只蓋上面幾層；民宅併進整棟時只換屋頂；其他（搬移、轉向、拆分）輕輕彈一下
       const from = !v ? 0 : still && old < F ? old : still && team && v.team !== team ? (s.recipe(b.id) ? 0 : F) : -1; if (v) this.kill(v)
@@ -169,9 +170,17 @@ export class Scene {
   private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.position.set(u, v); (s as Part).z = q.z; c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(0.5); r.position.set(u, v); r.tint = m.tint!; (r as Part).z = q.z; c.addChild(r) } } return c }
   counts() { const c = this.cam, w = this.w / 2 / c.z + 160, h = this.h / 2 / c.z + 160; let visible = 0, sprites = 0; for (const v of this.bv.values()) { sprites += v.c.children.length; if (Math.abs(v.c.x - c.x) < w && Math.abs(v.c.y - c.y) < h) visible++ } return { visible, sprites, folk: this.walks.length + this.pets.length } }
   /** 把樓層和屋頂疊成一棟 */
+  private townL = new Container(); /** 牌子在樹的上面，才不會被擋住 */ private signL = new Container(); private townAt = ''
+  /** 小鎮裡等級還沒到的地方：薄霧、虛線邊界，和「幾級開放」的牌子 */
+  private fence() {
+    const n = this.geo.home ? this.sim.tier : 9, at = `${n}`; if (at === this.townAt) return; this.townAt = at; for (const L of [this.townL, this.signL]) L.removeChildren().forEach((c) => c.destroy({ children: true })); if (n >= HILL_AT) return; const b = boundsOf(n), g = new Graphics(), q = (x: number, y: number) => this.px(x, y), M = 39
+    const R = [[b.x1 + 1, 0, M + 1, M + 1], [0, 0, b.x1 + 1, b.y0], [0, b.y1 + 1, b.x1 + 1, M + 1]].filter(([a, c, d, e]) => d! > a! && e! > c!); for (const [a, c, d, e] of R) g.poly([...q(a!, c!), ...q(d!, c!), ...q(d!, e!), ...q(a!, e!)]).fill({ color: 0xe9f3f2, alpha: 0.4 })
+    const line = (x0: number, y0: number, x1: number, y1: number) => { const L = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)), p = (t: number) => q(x0 + ((x1 - x0) * t) / L, y0 + ((y1 - y0) * t) / L); for (let t = 0; t < L; t++) g.moveTo(...p(t + 0.2)).lineTo(...p(Math.min(L, t + 0.75))) }; line(0, b.y0, b.x1 + 1, b.y0); line(0, b.y1 + 1, b.x1 + 1, b.y1 + 1); if (b.x1 < M) line(b.x1 + 1, b.y0, b.x1 + 1, b.y1 + 1); g.stroke({ width: 5, color: 0xfff9ea, cap: 'round', alpha: 0.9 }); this.townL.addChild(g)
+    for (const [x, y, k] of [[b.x1 < M ? 34 : -1, 20, 2], [13, 2.5, 3], [13, 37.5, 3]] as const) if (x > 0 && k > n) { const c = new Container(), s = new Text({ text: tr('h.lv', { n: k }), style: { fontFamily: 'PF, sans-serif', fontWeight: '800', fontSize: 22, fill: 0xffffff } }), w = s.width + 32; s.anchor.set(0.5); s.position.set(0, -34); c.addChild(new Graphics().roundRect(-3, -16, 6, 18, 2).fill(0x8a5a36).roundRect(-w / 2, -54, w, 40, 12).fill(0x2f7168).stroke({ width: 3, color: 0xfff9ea }), s); c.position.set(...q(x, y)); this.signL.addChild(c) }
+  }
   private body(k: Kind, floors: readonly FloorKind[], ghost = false): Container {
     const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; (s as Part).z = z; c.addChild(s) }
-    if (k === 'hall') add('hall'); else if (DEFS[k].solo) add(k === 'wonder' ? `wonder_${ghost || this.wonder > 2 ? 2 : this.wonder ? 1 : 0}` : k); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
+    if (k === 'hall') add(this.hallLook === 3 ? 'hall' : `hall_${this.hallLook}`); else if (DEFS[k].solo) add(k === 'wonder' ? `wonder_${ghost || this.wonder > 2 ? 2 : this.wonder ? 1 : 0}` : floors.length > 1 ? `${k}_${floors.length}` : k); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
     else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
   /** 街道依區塊分開畫，只重畫有變的那一塊 */
@@ -258,7 +267,7 @@ export class Scene {
     }
   }
   private gondolas(dt: number) {
-    const open = this.sim.order >= OPEN_MT; if (this.mist.children[0]!.visible || !open) this.mist.children.forEach((q, k) => { if (k >= this.mist.children.length - 3) return; if (open) { q.alpha -= dt / 3500; q.x -= dt * 0.03; q.visible = q.alpha > 0 } else q.visible = true })
+    const open = this.sim.hill; if (this.mist.children[0]!.visible || !open) this.mist.children.forEach((q, k) => { if (k >= this.mist.children.length - 3) return; if (open) { q.alpha -= dt / 3500; q.x -= dt * 0.03; q.visible = q.alpha > 0 } else q.visible = true })
     this.balloons.forEach((q, k) => { q.visible = this.sim.order > (k ? 8 : 6); if (q.visible) { const t = this.t / 1000, [u, v] = this.raw(-20 + k * 15 + Math.sin(t * 0.05 + k * 2) * 7, 30 - k * 9 + Math.cos(t * 0.04 + k) * 6, 8.5 + k * 1.4 + Math.sin(t * 0.3 + k) * 0.3); q.alpha = 1; q.position.set(u, v) } })
     for (const L of this.sim.lines) {
       const l = this.lv.get(L.a); if (!l) continue; for (const [id, c] of l.cabs) if (!L.cabs.some((q) => q.id === id)) { c.c.destroy({ children: true }); c.sh.destroy(); l.cabs.delete(id) }
@@ -404,7 +413,7 @@ export class Scene {
     const group = this.sim.group(b.id); if (group) this.rim(g, group.ids.map((i) => this.sim.blds.get(i)!), 0xfff9ea, 0xf0ae3c)
     if (!group) { this.poly(g, b.x, b.y, b.x + b.n, b.y + b.n).stroke({ width: 5, color: 0xfff9ea }); this.poly(g, b.x, b.y, b.x + b.n, b.y + b.n).stroke({ width: 2.5, color: 0xf0ae3c }) } const seen = new Map<string, number>()
     for (const [k, t] of this.links) { if (this.t - t > 45000) { this.links.delete(k); continue } const [s, d, it] = k.split(',') as [string, string, Item]; if (+s !== b.id && +d !== b.id) continue; const A1 = this.sim.blds.get(+s), B1 = this.sim.blds.get(+d); if (!A1 || !B1) continue; const pair = `${s},${d}`, o = seen.get(pair) ?? 0; seen.set(pair, o + 1)
-      const p = this.px(A1.x + A1.n / 2, A1.y + A1.n / 2, topOf(A1.kind, A1.floors.length) * 0.7), q = this.px(B1.x + B1.n / 2, B1.y + B1.n / 2, topOf(B1.kind, B1.floors.length) * 0.7), mx = (p[0] + q[0]) / 2, my = Math.min(p[1], q[1]) - 34 - Math.abs(p[0] - q[0]) * 0.1 - o * 26, col = +s === b.id ? 0xf0ae3c : 0x3fa26b; if (!o) for (const [w, c] of [[8, 0xfff9ea], [4, col]] as const) g.moveTo(...p).quadraticCurveTo(mx, my, ...q).stroke({ width: w, color: c, cap: 'round' })
+      const p = this.px(A1.x + A1.n / 2, A1.y + A1.n / 2, this.tall(A1) * 0.7), q = this.px(B1.x + B1.n / 2, B1.y + B1.n / 2, this.tall(B1) * 0.7), mx = (p[0] + q[0]) / 2, my = Math.min(p[1], q[1]) - 34 - Math.abs(p[0] - q[0]) * 0.1 - o * 26, col = +s === b.id ? 0xf0ae3c : 0x3fa26b; if (!o) for (const [w, c] of [[8, 0xfff9ea], [4, col]] as const) g.moveTo(...p).quadraticCurveTo(mx, my, ...q).stroke({ width: w, color: c, cap: 'round' })
       const ix = mx * 0.5 + (p[0] + q[0]) * 0.25, iy = my * 0.5 + (p[1] + q[1]) * 0.25 - o * 14; g.circle(ix, iy, 17).fill(0xfff9ea).stroke({ width: 3, color: col }); const i = new Sprite(this.spr[`i_${it}`]!.t); i.anchor.set(0.5); i.scale.set(0.26); i.position.set(ix, iy); this.linkL.addChild(i) }
   }
   ghost(q: Ghost) {
@@ -438,11 +447,11 @@ export class Scene {
   // ---------- 每幀 ----------
   private frame(dt: number) { const t = performance.now(); this.draw(dt); this.perf.frame(this.app.ticker.elapsedMS, performance.now() - t) }
   private draw(dt: number) {
-    this.t += dt; this.onFrame(dt); this.flying(dt); this.stream(); this.zoning(); this.hintG.alpha = this.lowMotion ? 0.9 : 0.65 + Math.sin(this.t / 260) * 0.35; for (let k = this.flashes.length - 1; k >= 0; k--) { const f = this.flashes[k]!; f.t += dt / 380; f.g.alpha = 1 - f.t; if (f.t >= 1) { f.g.destroy(); this.flashes.splice(k, 1) } } if (this.sim.topo !== this.topo || this.sim.order !== this.stage) this.rebuild(); this.carriers(dt); this.traffic(); this.stroll(dt); this.gondolas(dt); this.alive(dt); const s = this.sim, c = this.cam
+    this.t += dt; this.onFrame(dt); this.flying(dt); this.stream(); this.zoning(); this.hintG.alpha = this.lowMotion ? 0.9 : 0.65 + Math.sin(this.t / 260) * 0.35; for (let k = this.flashes.length - 1; k >= 0; k--) { const f = this.flashes[k]!; f.t += dt / 380; f.g.alpha = 1 - f.t; if (f.t >= 1) { f.g.destroy(); this.flashes.splice(k, 1) } } if (this.sim.topo !== this.topo || this.sim.order * 10 + this.sim.tier !== this.stage) this.rebuild(); this.carriers(dt); this.traffic(); this.stroll(dt); this.gondolas(dt); this.alive(dt); const s = this.sim, c = this.cam
     if ((this.bubAt += dt) > 400) { this.bubAt = 0; this.bubbles() } if (this.sel && (this.linkAt += dt) > 700) { this.linkAt = 0; this.drawOver() }
     if (s.order > 1) { const a = this.spr[`spin_${Math.floor(this.t / 90) % 8}`]!; this.spin.texture = a.t; this.spin.anchor.set(a.ax, a.ay) }
     for (const v of this.bv.values()) if (v.pop < 1) { v.pop = Math.min(1, v.pop + dt / 420); const p = v.pop, e = 1 + Math.sin(p * Math.PI * 2.4) * 0.14 * (1 - p); v.c.scale.set(2 - e, e) }
-    for (const [id, v] of this.bv) { if (v.c.alpha < 1) v.c.alpha = Math.min(1, v.c.alpha + dt / 260); if (!v.show) continue; const e = v.show.tick(dt), b = s.blds.get(id); if (b && e === 'dust') this.puffAt(v.c.x, v.c.y, 4); else if (b && e === 'spark') this.sparkle(v, b.n * 70, 30 + topOf(b.kind, b.floors.length) * HZ); if (v.show.done) v.show = null }
+    for (const [id, v] of this.bv) { if (v.c.alpha < 1) v.c.alpha = Math.min(1, v.c.alpha + dt / 260); if (!v.show) continue; const e = v.show.tick(dt), b = s.blds.get(id); if (b && e === 'dust') this.puffAt(v.c.x, v.c.y, 4); else if (b && e === 'spark') this.sparkle(v, b.n * 70, 30 + this.tall(b) * HZ); if (v.show.done) v.show = null }
     for (let k = this.hops.length - 1; k >= 0; k--) { const h = this.hops[k]!; h.t += dt / 620; if (h.t < 0) continue; h.s.visible = true; if (h.t >= 1) { h.s.destroy(); this.hops.splice(k, 1); continue } h.s.position.set(h.a[0] + (h.b[0] - h.a[0]) * h.t, h.a[1] + (h.b[1] - h.a[1]) * h.t - Math.sin(h.t * Math.PI) * 20); h.s.alpha = Math.min(1, (1 - h.t) * 5) }
     if (!this.lowMotion) {
       for (const q of this.clouds.children) { q.x += dt * 0.012; if (q.x > 3500) q.x = -2200 }
@@ -458,7 +467,7 @@ export class Scene {
     if (n > 0.01) { const m = (a: number, b: number) => Math.round(a + (b - a) * n); this.dark.clear().rect(0, 0, this.w, this.h).fill((m(255, 104) << 16) | (m(255, 122) << 8) | m(255, 190)); this.lampGlow.alpha = n; this.bldGlow.alpha = n * 0.5 }
     const res = this.app.renderer.resolution, X = Math.round((this.w / 2 - c.x * c.z) * res) / res, Y = Math.round((this.h / 2 - c.y * c.z) * res) / res, bs = Math.max(0.75, Math.min(1.1, c.z)), bob = this.lowMotion ? 0 : Math.sin(this.t / 300) * 2
     for (const W of [this.world, this.glowW]) { W.scale.set(c.z); W.position.set(X, Y) }
-    for (const [id, v] of this.bv) if (v.bub) { const b = s.blds.get(id); if (!b) continue; const q = this.toScreen(b.x + b.n / 2, b.y + b.n / 2, topOf(b.kind, b.floors.length)); v.bub.position.set(q.x, q.y + bob); v.bub.scale.set(bs) }
+    for (const [id, v] of this.bv) if (v.bub) { const b = s.blds.get(id); if (!b) continue; const q = this.toScreen(b.x + b.n / 2, b.y + b.n / 2, this.tall(b)); v.bub.position.set(q.x, q.y + bob); v.bub.scale.set(bs) }
     if (this.moved) { this.moved = false; this.view(); this.onView() }
   }
   hasLink(b: Bld): { other: number; item: Item; out: boolean }[] { const L = []; for (const k of this.links.keys()) { const [s, d, it] = k.split(',') as [string, string, Item]; if (+s === b.id) L.push({ other: +d, item: it, out: true }); else if (+d === b.id) L.push({ other: +s, item: it, out: false }) } return L }

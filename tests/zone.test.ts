@@ -6,7 +6,7 @@ import { findZones, type SavedZone } from '../src/sim/zone'
 const lot = (id: number, kind: Kind, x: number, y: number, n = 2) => ({ id, kind, x, y, n }), row = (k: Kind, n: number, x0 = 0, y = 0, id = 1) => Array.from({ length: n }, (_, i) => lot(id + i, k, x0 + i * 3, y))
 const next = () => { let n = 100; return () => n++ }, find = (L: ReturnType<typeof lot>[], old: SavedZone[] = [], net = (_: unknown) => 0) => findZones(L, net, old, next())
 /** 測試用的平坦小鎮：關掉地形限制，一條長街 */
-const town = () => { const s = Sim.fresh(); s.order = 9; s.step(); s.stock.ingot = s.stock.tube = 900; return s }
+const town = () => { const s = Sim.fresh(); s.order = 9; s.tier = 4; s.step(); s.stock.ingot = s.stock.tube = 900; return s }
 const put = (s: Sim, k: Kind, x: number, y: number): Bld => { s.stock.ingot = s.stock.tube = 900; const e = s.place(k, x, y); if (e) throw new Error(`${k} ${x},${y} ${JSON.stringify(e)}`); return s.blds.get(s.occ[idx(x, y)]!)! }
 const homes = (s: Sim, n = 8) => { s.addRoad(Array.from({ length: 14 }, (_, i) => idx(26 + i, 24))); return Array.from({ length: n }, (_, i) => put(s, 'house', 26 + (i % 4) * 3, i < 4 ? 22 : 25)) }
 
