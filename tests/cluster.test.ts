@@ -8,7 +8,7 @@ import { Sim, spin, VER, type Save } from '../src/sim/sim'
 import { alone, merged } from '../src/render/house'
 import { put, road, run } from './helpers'
 
-const rich = () => { const s = Sim.fresh(); s.stock.ingot = s.stock.tube = 5000; return s }
+const rich = () => { const s = Sim.fresh(); s.tier = 3; s.stock.ingot = s.stock.tube = 5000; return s }
 /** 以棟為單位擺房子，左下角在 x,y */
 const homes = (s: Sim, L: XY[], x = 28, y = 22) => L.map(([a, b]) => put(s, 'house', x + a * 2, y + b * 2))
 const shape = (s: Sim, id: number) => { const g = s.group(id); return g && [g.shape, g.look, g.rot, g.ids.length] }
@@ -46,7 +46,7 @@ describe('民宅融合', () => {
   it('樓層不一樣高就改用模組化外觀，一樣高時換回專屬造型', () => { const s = rich(), [a, b] = homes(s, [[0, 0], [1, 0]]); s.addFloor(a!.id, 'house'); expect(shape(s, a!.id)![1]).toBe('block'); s.addFloor(b!.id, 'house'); expect(shape(s, a!.id)![1]).toBe('pair'); s.undo(); expect(shape(s, a!.id)![1]).toBe('block') })
   it('融合只換外觀與出入口：送貨員、資源、街道都不變', () => { const s = rich(), [a] = homes(s, [[0, 0]]), g = goods(s), n = s.carriers.length; homes(s, [[1, 0]]); expect(s.carriers.length).toBe(n + 2); const h = goods(s); expect(h[ITEMS.indexOf('ingot')]).toBe(g[ITEMS.indexOf('ingot')]! - 10); expect(a!.x).toBe(28) })
   it('出入口共用：裡面那一棟沒臨街，送貨員也走得出來', () => {
-    const s = Sim.fresh(); for (const b of [...s.blds.values()]) if (b.kind === 'house') { b.solo = true } s.stock.ingot = 500; const [a, b] = homes(s, [[0, 0], [0, 1]], 30, 20); expect(s.access(a!).length).toBeGreaterThan(0); expect(s.access(b!)).toEqual(expect.arrayContaining(s.access(a!))); expect(s.issues().some((q) => q.b === b!.id)).toBe(false)
+    const s = Sim.fresh(); s.tier = 3; for (const b of [...s.blds.values()]) if (b.kind === 'house') { b.solo = true } s.stock.ingot = 500; const [a, b] = homes(s, [[0, 0], [0, 1]], 30, 20); expect(s.access(a!).length).toBeGreaterThan(0); expect(s.access(b!)).toEqual(expect.arrayContaining(s.access(a!))); expect(s.issues().some((q) => q.b === b!.id)).toBe(false)
     s.split(a!.id); expect(s.access(b!).length).toBe(0); expect(s.issues().some((q) => q.b === b!.id)).toBe(true)
   })
   it('門只開在臨街的那一面；沒有臨街時留一扇', () => {
@@ -70,7 +70,7 @@ describe('可逆的建築群', () => {
     const s = rich(); put(s, 'mine', 4, 10); const f = put(s, 'smelt', 9, 12); road(s, [5, 11], [12, 19]); road(s, [10, 13], [12, 19]); for (let k = 0; k < 3000 && !s.carriers.some((c) => c.n > 0 && c.dst === f.id); k++) run(s, 0.05); expect(s.carriers.some((c) => c.n > 0 && c.dst === f.id)).toBe(true)
     const g = goods(s); expect(s.relocate([{ id: f.id, x: 11, y: 8, rot: 0 }])).toBe(null); expect(goods(s)).toEqual(g); sound(s); s.undo(); expect(goods(s)).toEqual(g); run(s, 30); sound(s); expect(s.relocate([{ id: 1, x: 5, y: 5, rot: 0 }])?.k).toBe('e.hallMove')
   })
-  it('礦場只能搬到礦地，纜車站不能搬過河，搬了線會重接', () => { const s = rich(); s.order = 6; const m = put(s, 'mine', 4, 10); expect(s.relocate([{ id: m.id, x: 14, y: 8, rot: 0 }])?.k).toBe('e.soil1'); const a = put(s, 'station', 2, 20); put(s, 'station', -23, 12); const l = s.lines[0]!.len; expect(s.relocate([{ id: a.id, x: -20, y: 20, rot: 0 }])?.k).toBe('e.stSide'); expect(s.relocate([{ id: a.id, x: 8, y: 24, rot: 0 }])).toBe(null); expect(s.lines[0]!.len).toBeGreaterThan(l) })
+  it('礦場只能搬到礦地，纜車站不能搬過河，搬了線會重接', () => { const s = rich(); s.order = 6; s.tier = 3; const m = put(s, 'mine', 4, 10); expect(s.relocate([{ id: m.id, x: 14, y: 8, rot: 0 }])?.k).toBe('e.soil1'); const a = put(s, 'station', 2, 20); put(s, 'station', -23, 12); const l = s.lines[0]!.len; expect(s.relocate([{ id: a.id, x: -20, y: 20, rot: 0 }])?.k).toBe('e.stSide'); expect(s.relocate([{ id: a.id, x: 8, y: 24, rot: 0 }])).toBe(null); expect(s.lines[0]!.len).toBeGreaterThan(l) })
   it('轉向四次回到原點，只有民宅能轉', () => { const s = rich(), [a] = homes(s, [[0, 0]]), m = put(s, 'mine', 4, 10); for (const r of [1, 2, 3, 0]) { s.rotate(a!.id); expect(a!.rot).toBe(r) } s.undo(); expect(a!.rot).toBe(3); s.redo(); expect(a!.rot).toBe(0); expect(s.rotate(m.id)?.k).toBe('e.noTurn') })
   it('拆掉再復原，腳踏車會還給原本的住戶', () => { const s = rich(), [a] = homes(s, [[0, 0]]); for (const c of s.carriers) c.bike = true; s.remove(a!.id); s.undo(); expect(s.carriers.filter((c) => c.home === a!.id && c.bike).length).toBe(2) })
   it('拆掉頂樓也能復原', () => { const s = rich(), [a] = homes(s, [[0, 0]]); s.addFloor(a!.id, 'house'); s.dropFloor(a!.id); expect(a!.floors.length).toBe(1); s.undo(); expect(a!.floors.length).toBe(2); s.undo(); expect(a!.floors.length).toBe(1); s.redo(); s.redo(); expect(a!.floors.length).toBe(1) })
@@ -116,15 +116,15 @@ describe('顏色、整棟操作', () => {
   it('搬過去的民宅換成那一群的顏色，復原後變回來；預覽的顏色和結果一樣', () => { const s = rich(), [a] = homes(s, [[0, 0]]), b = put(s, 'house', 34, 30); a!.v = 1; b.v = 2; const to = { id: b.id, x: 30, y: 22, rot: 0 }; expect(s.preview([{ ...b, ...to }])!.c.v).toBe(1); s.relocate([to]); expect([b.v, s.group(b.id)!.v]).toEqual([1, 1]); s.undo(); expect(b.v).toBe(2); const q = put(s, 'house', 20, 30); q.v = 3; s.relocate([{ id: a!.id, x: 22, y: 30, rot: 0 }]); expect(s.group(q.id)!.v).toBe(3) })
   it('加高、拆頂樓、拆除、轉向都是整棟一起，也一次復原', () => {
     const s = rich(), [a, b, c] = homes(s, L3), n = s.carriers.length, t = s.stock.tube, f = () => [a, b, c].map((q) => q!.floors.length); expect(s.raiseAll(b!.id)).toBeNull(); expect([f(), s.carriers.length, s.stock.tube]).toEqual([[2, 2, 2], n + 6, t - 18]); s.undo(); expect([f(), s.carriers.length, s.stock.tube]).toEqual([[1, 1, 1], n, t]); s.redo()
-    s.addFloor(a!.id, 'house'); s.raiseAll(c!.id); expect(f()).toEqual([3, 3, 3]); expect(s.raiseAll(a!.id)!.k).toBe('e.maxFloor'); s.lowerAll(a!.id); expect(f()).toEqual([2, 2, 2]); s.stock.tube = 17; expect(s.raiseAll(a!.id)).toMatchObject({ k: 'e.short.tube' }); expect(f()).toEqual([2, 2, 2]); s.stock.tube = 500
+    s.addFloor(a!.id, 'house'); s.raiseAll(c!.id); expect(f()).toEqual([3, 3, 3]); expect(s.raiseAll(a!.id)!.k).toBe('e.cap'); s.lowerAll(a!.id); expect(f()).toEqual([2, 2, 2]); s.stock.tube = 17; expect(s.raiseAll(a!.id)).toMatchObject({ k: 'e.short.tube' }); expect(f()).toEqual([2, 2, 2]); s.stock.tube = 500
     expect(s.rotateAll(a!.id)).toBeNull(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); expect(s.removeAll(a!.id)).toBeNull(); expect(s.blds.has(a!.id) || s.blds.has(c!.id)).toBe(false); s.undo(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); sound(s)
   })
-  it('不能拆光所有民宅：整棟都留著', () => { const s = Sim.fresh(); for (const b of [...s.blds.values()]) if (b.kind === 'house' && b.x === 12) s.remove(b.id); const [a, b] = [...s.blds.values()].filter((q) => q.kind === 'house'); s.stock.ingot = 99; const [p] = homes(s, [[0, 0], [1, 0]]); s.remove(a!.id); s.remove(b!.id); expect(s.removeAll(p!.id)!.k).toBe('e.lastHouse'); expect(shape(s, p!.id)![0]).toBe('pair'); sound(s) })
+  it('不能拆光所有民宅：整棟都留著', () => { const s = Sim.fresh(); s.tier = 3; for (const b of [...s.blds.values()]) if (b.kind === 'house' && b.x === 12) s.remove(b.id); const [a, b] = [...s.blds.values()].filter((q) => q.kind === 'house'); s.stock.ingot = 99; const [p] = homes(s, [[0, 0], [1, 0]]); s.remove(a!.id); s.remove(b!.id); expect(s.removeAll(p!.id)!.k).toBe('e.lastHouse'); expect(shape(s, p!.id)![0]).toBe('pair'); sound(s) })
   it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_(?!works).*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
 })
 
 describe('派人搭纜車', () => {
-  const both = () => { const s = rich(); s.order = 6; put(s, 'station', 2, 20); road(s, [4, 21], [9, 19]); put(s, 'station', -23, 12); return s }
+  const both = () => { const s = rich(); s.order = 6; s.tier = 3; put(s, 'station', 2, 20); road(s, [4, 21], [9, 19]); put(s, 'station', -23, 12); return s }
   it('兩邊都要接街道才派得過去', () => { const s = both(); expect(s.send(s.lines[0]!)!.k).toBe('e.goHill'); s.addRoad([idx(-20, 12), idx(-19, 12)]); expect(s.send(s.lines[0]!)).toBeNull(); expect(s.recall(s.lines[0]!)).toBeNull(); expect(s.recall(s.lines[0]!)!.k).toBe('e.goBack') })
   it('搭車過河，在山上搬貨，叫得回來，存檔也記得', () => {
     const s = both(), n = s.carriers.length, l = s.lines[0]!; s.addRoad(Array.from({ length: 9 }, (_, i) => idx(-20 + i, 12))); const c = put(s, 'copper', -28, 12); s.addRoad([...Array.from({ length: 5 }, (_, i) => idx(-24 - i, 11)), ...Array.from({ length: 5 }, (_, i) => idx(-23 + i, 11))]); s.send(l); s.send(l); const who = s.crew(l); let rode = 0; for (let i = 0; i < 90 * 20; i++) { s.step(); if (l.cabs.some((q) => q.who)) rode++ }

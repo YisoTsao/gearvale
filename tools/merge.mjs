@@ -11,7 +11,7 @@ const click = async (p, x, y, z = 0) => { await move(p, x, y, z); await p.mouse.
 /** 工具 9 是民宅；點的那一格是左下角 */
 const homes = async (p, L) => { await p.keyboard.press('9'); for (const [x, y] of L) await click(p, x + 0.4, y + 0.4); await p.keyboard.press('Escape') }
 const btn = (p, n) => p.locator('.insp').getByRole('button', { name: n, exact: true }).click()
-const rich = (p) => p.evaluate(() => { const g = window.__pfm.game; g.sim.stock.ingot = 900; g.sim.stock.tube = 900; g.sim.order = 3; window.__pfm.ui.setState({ speed: 0, orderOpen: false }); g.bump() })
+const rich = (p) => p.evaluate(() => { const g = window.__pfm.game; g.sim.stock.ingot = 900; g.sim.stock.tube = 900; g.sim.order = 3; g.sim.tier = 3; window.__pfm.ui.setState({ speed: 0, orderOpen: false }); g.bump() })
 const clear = (p) => p.evaluate(() => window.__pfm.ui.setState({ toasts: [] }))
 try {
   const p = await t.open(1366, 768); p.setDefaultTimeout(8000); await p.locator('.intro .go').click(); await rich(p); await look(p, 32, 26, 1)

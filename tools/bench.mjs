@@ -2,7 +2,7 @@
  *  這裡是軟體繪圖，FPS 不能代表真機；CPU 時間和繪圖次數可以拿來比較前後版本 */
 import { start, dir } from './lib.mjs'
 const t = await start(4431), p = await t.open(1366, 768), tag = process.argv[2]; if (tag) dir('shots')
-await p.evaluate(() => { const g = window.__pfm.game; g.scene.app.ticker.stop(); window.__pfm.ui.setState({ intro: false, speed: 0, orderOpen: false }); g.sim.order = 6; const gl = g.scene.app.renderer.gl; window.__n = 0; for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = gl[f].bind(gl); gl[f] = (...a) => { window.__n++; o(...a) } } })
+await p.evaluate(() => { const g = window.__pfm.game; g.scene.app.ticker.stop(); window.__pfm.ui.setState({ intro: false, speed: 0, orderOpen: false }); g.sim.order = 6; g.sim.tier = 3; const gl = g.scene.app.renderer.gl; window.__n = 0; for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = gl[f].bind(gl); gl[f] = (...a) => { window.__n++; o(...a) } } })
 console.log('棟數 | 鏡頭 | 每幀 CPU ms | 送圖 ms | 繪圖次數 | 重建 ms | 模擬每步 ms')
 for (const want of [100, 200, 300]) {
   const n = await p.evaluate((want) => { const s = window.__pfm.game.sim; for (let y = 5; y < 40; y += 5) if (!s.road[(y + 252) * 640 + 62]) s.addRoad(Array.from({ length: 40 }, (_, x) => (y + 252) * 640 + x + 56)); for (let y = 1; y < 39 && s.blds.size < want; y += y % 5 === 1 ? 2 : 3) for (let x = 0; x < 39 && s.blds.size < want; x += x % 7 === 4 ? 3 : 2) { s.stock.ingot = s.stock.tube = 99; s.place('house', x, y) } return s.blds.size }, want)

@@ -6,7 +6,7 @@ import { idx } from '../src/sim/map'
 import { migrate, Sim, VER, type Save } from '../src/sim/sim'
 import { merged } from '../src/render/house'
 import { put, road, run } from './helpers'
-const rich = () => { const s = Sim.fresh(); s.order = 6; s.stock.ingot = s.stock.tube = 900; for (const [x, y] of [[29, 20], [29, 17], [32, 20], [32, 17]] as const) put(s, 'house', x, y); return s }
+const rich = () => { const s = Sim.fresh(); s.order = 6; s.tier = 3; s.stock.ingot = s.stock.tube = 900; for (const [x, y] of [[29, 20], [29, 17], [32, 20], [32, 17]] as const) put(s, 'house', x, y); return s }
 const goods = (s: Sim) => ITEMS.map((i) => s.save().blds.reduce((a, b) => a + b.inv[i] + (b.up?.[i] ?? 0), 0))
 const reload = (s: Sim) => Sim.load(JSON.parse(JSON.stringify(s.save())) as Save)
 /** 礦場、熔鐵坊、齒輪坊排在一起，接到廣場 */
@@ -24,7 +24,7 @@ describe('融合配方', () => {
   it('一棟不會同時屬於兩座工廠；整座選進去才能升級，費用折抵', () => {
     const { s, L } = smelters(4), id = L.map((b) => b.id), t = s.stock.tube; s.fuse('twin', [id[0]!, id[1]!]); expect(s.stock.tube).toBe(t - 8); expect(s.options(L[2]!).every((q) => !q.ids.includes(id[0]!) || q.ids.includes(id[1]!))).toBe(true); s.fuse('steel', [id[0]!, id[1]!, id[2]!]); expect(s.stock.tube).toBe(t - 20); expect(s.plants.length).toBe(1); s.undo(); expect([s.plants[0]!.shape, s.stock.tube]).toEqual(['twin', t - 8]); s.redo(); expect([s.plants[0]!.shape, s.stock.tube]).toEqual(['steel', t - 20]); s.split(id[0]!); expect(s.stock.tube).toBe(t)
   })
-  it('條件不夠時說明原因，什麼都不會扣', () => { const { s, L } = smelters(2), ids = L.map((b) => b.id), r = fuseOf('twin')!; s.stock.tube = 7; expect(s.fuse('twin', ids)).toMatchObject({ k: 'e.short.tube' }); expect(s.stock.tube).toBe(7); s.stock.tube = 50; s.order = 0; expect(s.fuse('twin', ids)).toMatchObject({ k: 'e.fuseLock' }); s.order = 6; s.carriers.splice(3); expect(s.canFuse(r, ids)!.k).toBe('e.fuseMen') })
+  it('條件不夠時說明原因，什麼都不會扣', () => { const { s, L } = smelters(2), ids = L.map((b) => b.id), r = fuseOf('twin')!; s.stock.tube = 7; expect(s.fuse('twin', ids)).toMatchObject({ k: 'e.short.tube' }); expect(s.stock.tube).toBe(7); s.stock.tube = 50; s.order = 0; expect(s.fuse('twin', ids)).toMatchObject({ k: 'e.fuseLock' }); s.order = 6; s.tier = 3; s.carriers.splice(3); expect(s.canFuse(r, ids)!.k).toBe('e.fuseMen') })
 })
 
 describe('融合後的生產', () => {

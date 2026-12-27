@@ -4,7 +4,7 @@ dir('shots'); const t = await start(4429); const ok = (n, v, x = '') => { consol
 /** 在新大陸蓋出七種分區的示範城鎮；把水填平、把土鋪好，方便每次都一樣 */
 export const demo = () => {
   const { game, ui } = window.__pfm, s = game.sim, at = (x, y) => (y + 252) * 640 + x + 56, R = (x0, y0, x1, y1) => { const L = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!s.occ[at(x, y)]) L.push(at(x, y)); s.addRoad(L) }, rich = () => { s.stock.ingot = s.stock.tube = 900 }
-  ui.setState({ orderOpen: false, speed: 1 }); s.order = 9; s.step(); rich(); for (const [x, y] of [[1, 0], [0, 1], [1, 1], [0, -1], [1, -1]]) { s.openLand((y + 8) * 20 + x + 4); rich() } const soil = (k, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) s.geo.soil[at(x, y)] = k }
+  ui.setState({ orderOpen: false, speed: 1 }); s.order = 9; s.tier = 4; s.step(); rich(); for (const [x, y] of [[1, 0], [0, 1], [1, 1], [0, -1], [1, -1]]) { s.openLand((y + 8) * 20 + x + 4); rich() } const soil = (k, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) s.geo.soil[at(x, y)] = k }
   for (let y = -26; y < 66; y++) for (let x = 72; x < 135; x++) { s.geo.inside(x, y); s.geo.kind[at(x, y)] = 1 } soil(0, 72, 0, 134, 50); soil(2, 100, 24, 122, 36); soil(1, 74, 4, 81, 9)
   R(72, 19, 122, 19); R(86, 3, 86, 38); R(98, 3, 98, 38); R(72, 10, 122, 10); R(72, 28, 122, 28); R(110, 3, 110, 38)
   const P = (k, L) => { for (const [x, y] of L) { rich(); const e = s.place(k, x, y); if (e) console.log('demo', k, x, y, JSON.stringify(e)) } }
