@@ -1,29 +1,9 @@
-"""Phase 5 的圖：新大陸的草叢地磚、岸邊岩塊、蘆葦、貨運站和貨車。用法 land_sprites.py all [名稱開頭]"""
+"""Phase 5 的圖：貨運站和貨車（草地磚、岩塊、蘆葦在 flora_sprites.py）。用法 land_sprites.py all [名稱開頭]"""
 import sys
 ARG=sys.argv[2] if len(sys.argv)>2 else ''; sys.argv=[sys.argv[0],'x','']
 from town_sprites import *
 import town_sprites as TS
 TS.only=ARG; meta.clear(); R=random.Random(12)
-M('gr1','#5E9E45',.9); M('gr2','#8CC25A',.9); M('gr3','#B7D672',.9); M('reed','#7E9A4A',.9); M('rkA','#A9917A',.9,noise=.12); M('rkB','#C7AE92',.9,noise=.12); M('rkG','#A6A49C',.9,noise=.1)
-def tuft(m,sd,n=8,h=.2):
-    b=B(); q=random.Random(sd)
-    for i in range(n): a=q.uniform(0,2*PI); d=q.uniform(0,.13); b.tube([(d*math.cos(a),d*math.sin(a),0),(d*1.35*math.cos(a),d*1.35*math.sin(a),h*.55),(d*2.1*math.cos(a),d*2.1*math.sin(a),h*q.uniform(.75,1.1))],.014,m if i%2 else 'gr3',4)
-    return b.mesh('tf')
-def crag(sd):
-    b=B(); q=random.Random(sd); b.sph(0,0,.15,.52,'rkB',(1.15,.85,1.0),ico=2,jit=.17,seed=sd); [b.sph(q.uniform(-.5,.5),q.uniform(-.4,.4),q.uniform(-.1,.2),q.uniform(.2,.36),('rkA','rkB','rkG')[i%3],ico=2,jit=.17,seed=sd*7+i) for i in range(4)]; return b.mesh('cg')
-if 'tufts'.startswith(ARG) or ARG.startswith('tuft'): # 左右、上下都能接起來的草叢，1024 個世界像素見方
-    go.hide_render=False; TF=[tuft(m,i) for i,m in enumerate(('gr2','gr2','gr1','gr2'))]; L=[]; N=[]
-    for i in range(260): N.append((R.uniform(0,32),R.uniform(0,64),R.random(),R.uniform(0,6),R.uniform(.7,1.3)))
-    for u,v,q,a,s in N:
-        for du in(-32,0,32):
-            for dv in(-64,0,64):
-                U,V=u+du-16,v+dv-32
-                if abs(U)>17 or abs(V)>34: continue
-                x,y=(U+V)/2,(U-V)/2
-                if q<.9: L.append(put(TF[int(q*1000)%4],x,y,0,a,s))
-                else: put(('f_red','f_white','f_gold','f_purple')[int(q*1000)%4],x,y,0,a,1.2)
-    shot(L,'tufts',2048,2048); L=[]
-    [bpy.data.objects.remove(o) for o in list(bpy.context.scene.collection.objects) if o.name.startswith('f_')]
 def depot(l=1): # 貨運站：紅磚倉庫、鋸齒天窗、裝卸月台、鐘樓
     b=B(); b.box(0,0,0,2.94,2.94,.1,'concD',.02); b.box(0,0,.08,2.86,2.86,.05,'stoneL',.01); cy=.42; W,D=2.6,1.86; F=cy-D/2
     b.box(0,cy,.1,W,D,1.05,'brick',.02); b.box(0,cy,.1,W+.08,D+.08,.2,'stoneL',.02); b.box(0,cy,1.1,W+.12,D+.12,.09,'white',.012)
@@ -51,6 +31,4 @@ for i in range(4):
     for f in range(2):
         me=van(i,f)
         for d in range(4): go.hide_render=False; shot([put(me,0,0,0,d*PI/2)],f'van{i}_{d}{f}',200,160,.12,.28)
-for s in range(3): ms(crag(s+1),f'crag_{s}',1.1,.7)
-for s in range(2): ms(tuft('reed',9+s,13,.62),f'reed_{s}',.6,.6)
 json.dump(meta,open(OUT+f'meta_bl{ARG}.json','w')); print('land done',len(meta))

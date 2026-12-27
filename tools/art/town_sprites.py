@@ -1,10 +1,10 @@
-"""機械小鎮精靈圖：樓層模組、屋頂、鎮公所、人車。用法 town_sprites.py b|p|i|all [名稱開頭，可用逗號分開]"""
-import sys,json,os; from lib import *; import bld
+"""機械小鎮精靈圖：樓層模組、屋頂、鎮公所、街道小物。人物在 people_sprites.py，花草樹木在 flora_sprites.py。用法 town_sprites.py b|p|i|all [名稱開頭，可用逗號分開]"""
+import sys,json,os; from lib import *; import bld,nature as NT
 reset(); bld.build_all(); H=os.path.dirname(os.path.abspath(__file__)); OUT=os.path.normpath(H+'/../../art-raw/town')+'/'; os.makedirs(OUT,exist_ok=True)
 M('roofT','#D9694A',.7,noise=.08); M('roofG','#3F8F80',.65,noise=.08); M('roofB','#4F7FA8',.65,noise=.07); M('roofY','#E8A93C',.65,noise=.07); M('roofP','#8C5B6E',.7,noise=.07)
 M('wA','#FBEFD6',.7,noise=.03); M('wB','#F3D9B4',.7,noise=.04); M('wC','#CFE6DA',.7,noise=.03); M('wD','#F2C3A2',.7,noise=.04); M('wE','#DDE6EC',.7,noise=.03); M('wP','#E4CBD6',.7,noise=.03); M('wY','#F6DC9C',.7,noise=.03)
 M('brickL','#CC7650',.8); M('brickD','#9C4C32',.8); M('fire','#FF8A1E',.6,emit=.85); M('aqua','#4FBFE0',.15,coat=.5); M('ivy','#4F8F45',.85,noise=.15); M('slate','#5B6F7C',.7,noise=.08); M('skin','#F2C39B',.7); M('timber','#8A5A36',.8); M('soil','#A8743F',.95,noise=.1); M('crop','#7DB84C',.9,noise=.1); M('lf','#4E9A4B',.85,noise=.12); M('lf2','#6FB553',.85,noise=.12); M('stoneL','#C9BEA6',.9,noise=.08)
-R_=random.Random(4); PPU=128/2**.5; FH=.92; co=setup(100,100,1,(0,0,0),20,transparent=True,sun=3.9); sc=bpy.context.scene; bpy.context.view_layer.update(); base=co.location.copy(); q=co.matrix_world.to_quaternion(); meta={}
+R_=random.Random(4); PPU=128/2**.5; FH=.92; co=setup(100,100,1,(0,0,0),20,transparent=True,sun=3.9); sc=bpy.context.scene; T_=int(os.environ.get('THREADS',0)); T_ and (setattr(sc.render,'threads_mode','FIXED'),setattr(sc.render,'threads',T_)); bpy.context.view_layer.update(); base=co.location.copy(); q=co.matrix_world.to_quaternion(); meta={}
 job=sys.argv[1]; only=sys.argv[2] if len(sys.argv)>2 else ''
 g=B(); g.box(0,0,-.02,60,60,.02,'white',0); go=put(g.mesh('g'),0,0); go.is_shadow_catcher=True
 def shot(objs,name,w,h,right=0,up=0,ppu=PPU):
@@ -253,8 +253,8 @@ def roof(n,k):
         if k=='gear': b.box(.42,-.42,h*.38,.4,.4,.3,'white',.02); b.gear(.42,-.66,h*.38+.2,.24,.08,'copper','Y',10)
         if k=='tire': [b.torus(.34,-.4,h*.62+.13*j,.22,.075,'rubber') for j in(0,1,2)]
     return b.mesh('r')
-def rtree(b,x,y,z,s=1,m='lf'):
-    b.cyl(x,y,z,.045*s,.5*s,'timber',seg=8,bev=0); b.sph(x,y,z+.72*s,.3*s,m,ico=2,jit=.05,seed=int(x*9+y*31)); b.sph(x+.13*s,y-.1*s,z+.58*s,.2*s,'lf2',ico=2,jit=.05,seed=3); b.cyl(x+.05*s,y-.07*s,z+.2*s,.045*s,.07*s,'white',seg=8,bev=0)
+def rtree(b,x,y,z,s=1,m='lf'): # 小樹：和外面的樹同一種葉片
+    X=b.X.copy(); r=random.Random(int(x*9+y*31)); 'leaf1L' in MATS and 'trunk' in MATS or NT.mats(); b.X=X@Matrix.Translation((x,y,z))@Matrix.Diagonal((s,s,s,1)); b.tube([(0,0,-.02),(.01,0,.3),(0,.01,.56)],.045,'trunk',8); NT.canopy(b,[(0,0,.74,.25),(.15,-.1,.64,.18),(-.14,.08,.68,.18),(.03,.14,.84,.17),(-.03,-.1,.93,.16)],'leaf2' if m=='lf' else 'leaf1',r,1.0,.085); b.X=X
 def fence(b,x0,y0,x1,y1,z=.08,m='white'):
     L=math.hypot(x1-x0,y1-y0); k=max(2,round(L/.17)); [b.box(x0+(x1-x0)*i/k,y0+(y1-y0)*i/k,z,.035,.035,.24,m,.006) for i in range(k+1)]; [b.box((x0+x1)/2,(y0+y1)/2,z+q,abs(x1-x0)+.03,abs(y1-y0)+.03,.03,m,.004) for q in(.08,.17)]
 def rubber(l):
@@ -448,44 +448,6 @@ def fount():
     b=B(); b.cyl(0,0,0,1.0,.1,'white',seg=48); b.cyl(0,0,.08,.93,.2,'stoneL',seg=48); b.torus(0,0,.29,.9,.05,'white',seg=48); b.cyl(0,0,.1,.84,.215,'aqua',bev=0,seg=40); [b.box(math.cos(i*PI/6)*.95,math.sin(i*PI/6)*.95,.08,.09,.09,.24,'white',.012,rot=i*PI/6) for i in range(12)]
     b.cyl(0,0,.2,.2,.12,'white',seg=24); b.cyl(0,0,.3,.11,.36,'white',r2=.08,seg=20); b.cyl(0,0,.62,.16,.12,'white',r2=.44,seg=32); b.torus(0,0,.74,.43,.03,'white',seg=36); b.cyl(0,0,.7,.4,.055,'aqua',bev=0,seg=32); b.cyl(0,0,.7,.07,.28,'white',r2=.05,seg=14); [b.sph(math.cos(i*PI/2+.6)*.62,math.sin(i*PI/2+.6)*.62,.32,.055,'lf',(1.3,1.3,.3),ico=1) for i in range(4)]; return b.mesh('fo')
 def geart(f): b=B(); b.gear(0,0,1.04,.42,.1,'must','Z',12,rot=f/8*PI/6); b.gear(0,0,1.17,.24,.1,'copper','Z',9,rot=-f/8*2*PI/9); b.sph(0,0,1.3,.07,'must'); return b.mesh('gt')
-def limb(b,P,r,m): b.tube(P,r,m,8); [b.sph(*q,r*1.02,m) for q in(P[0],P[-1])]
-HAIR=['timber','coal','must','woodD','terra','coal']
-def body(b,x,z,c,hat,i,lean=0,arms=None,s=1):
-    # z＝腰的高度；臉朝 +X
-    P=lambda u,v,w:(x+(u+lean*w)*s,v*s,z+w*s); hx=lean*.42*s
-    b.cyl(x,0,z-.03*s,.098*s,.1*s,'blue' if c!='blue' else 'cream',seg=16,bev=.02); b.cyl(x+lean*.1*s,0,z+.04*s,.105*s,.2*s,c,r2=.08*s,seg=16,bev=.03); b.cyl(x+lean*.24*s,0,z+.225*s,.05*s,.05*s,'white',seg=12,bev=.01)
-    b.sph(x+hx,0,z+.37*s,.118*s,'skin',(1,.97,1.02)); b.sph(x+hx-.02*s,0,z+.395*s,.124*s,HAIR[i%6],(1,1,.94),cut=.0); b.sph(x+hx-.055*s,0,z+.37*s,.105*s,HAIR[i%6])
-    [b.sph(x+hx+.108*s,v*.047*s,z+.372*s,.0155*s,'coal') for v in(-1,1)]; [b.sph(x+hx+.095*s,v*.07*s,z+.337*s,.018*s,'red',(.5,1,.7)) for v in(-1,1)]
-    if i%3!=1: b.cyl(x+hx,0,z+.435*s,.158*s,.02*s,hat,seg=20,bev=.005); b.cyl(x+hx,0,z+.445*s,.108*s,.075*s,hat,r2=.085*s,seg=18,bev=.02)
-    elif i==1: b.sph(x+hx-.13*s,0,z+.4*s,.06*s,HAIR[i%6])
-    else: b.sph(x+hx,0,z+.42*s,.128*s,hat,(1,1,.75),cut=.0); b.box(x+hx+.12*s,0,z+.42*s,.12*s,.16*s,.02*s,hat,.008)
-    for v,(ex,ez,hx2,hz2) in zip((-1,1),arms): limb(b,[P(0,v*.1,.2),P(ex,v*.135,ez),P(hx2,v*.12,hz2)],.032*s,c); b.sph(*P(hx2,v*.12,hz2),.038*s,'skin')
-def leg(b,x,y,z,a,s=1,m='dark',L=.27): # a＝往前擺的角度；後擺時膝蓋彎
-    k=(x+math.sin(a)*L*.5*s+max(0,-a)*.05*s,y,z-math.cos(a)*L*.5*s); q=a-max(0,-a)*.9-.05; f=(k[0]+math.sin(q)*L*.5*s,y,k[2]-math.cos(q)*L*.5*s); limb(b,[(x,y,z),k,f],.04*s,m); b.box(f[0]+.03*s,y,f[2]-.05*s,.13*s,.075*s,.055*s,'woodD',.02)
-SW=(.62,0,-.62,0); LIFT=(0,.012,0,.012)
-def walkB(b,x,c,hat,i,f,lean=0,arms=None,s=1.0):
-    z=(.315+LIFT[f]-(.02 if f%2==0 else 0))*s; a=SW[f]; leg(b,x,-.052*s,z,a if f%2==0 else .02,s,('dark','woodD','blue')[i%3]); leg(b,x,.052*s,z,-a if f%2==0 else (-.35 if f==1 else .25),s,('dark','woodD','blue')[i%3])
-    w=a*.17; body(b,x,z,c,hat,i,lean,arms or [(-w*.5,.1,-w*1.1+.03,.005),(w*.5,.1,w*1.1+.03,.005)],s)
-def rideB(b,x,c,hat,i,f,hub,s=.95):
-    # 坐在車上踩踏板；hub＝踏板中心
-    z=.44
-    for v,o in((-1,0),(1,PI)):
-        a=-f*PI/2+o; px,pz=hub[0]+.065*math.cos(a),hub[1]+.065*math.sin(a); mx,mz=(x+px)/2+.085,(z+pz)/2+.05; limb(b,[(x,v*.055,z),(mx,v*.065,mz),(px,v*.065,pz+.04)],.037*s,('dark','woodD','blue')[i%3]); b.box(px+.02,v*.068,pz,.12,.07,.05,'woodD',.02)
-    body(b,x,z+.01,c,hat,i,.35,[(.12,.1,.235,.12)]*2,s)
-C4=[('red','must'),('blue','dark'),('teal','must'),('must','teal')]
-def cart(i,f):
-    c,h=C4[i]; b=B(); walkB(b,-.36,c,h,i,f,.22,[(.07,.09,.17,.05)]*2,.98)
-    b.box(.22,0,.17,.56,.44,.06,'timber',.01); [b.box(.22,t*.225,.22+.075*k,.6,.03,.062,'wood',.008) for t in(-1,1) for k in(0,1)]; [b.box(.22+t*.285,0,.22+.075*k,.03,.44,.062,'wood',.008) for t in(-1,1) for k in(0,1)]
-    for t in(-1,1): b.torus(.22,t*.27,.165,.145,.024,'dark','Y'); b.cyl(.22,t*.27+.03,.165,.04,.06,'must','Y',seg=12,bev=0); [b.tube([(.22+math.cos(k*PI/3+f*.4)*.14,t*.27,.165+math.sin(k*PI/3+f*.4)*.14),(.22-math.cos(k*PI/3+f*.4)*.14,t*.27,.165-math.sin(k*PI/3+f*.4)*.14)],.011,'wood',5) for k in range(3)]; b.tube([(-.05,t*.16,.24),(-.2,t*.125,.36)],.02,'timber',6)
-    return b.mesh('ca')
-def cyc(b,x0,x1,m,f): # 有輻條、鏈盤與坐墊的車架
-    for x in(x0,x1): b.torus(x,0,.175,.152,.022,'dark','Y'); b.cyl(x,.02,.175,.028,.04,'steel','Y',seg=10,bev=0); [b.tube([(x+math.cos(k*PI/4+f*.35)*.145,0,.175+math.sin(k*PI/4+f*.35)*.145),(x-math.cos(k*PI/4+f*.35)*.145,0,.175-math.sin(k*PI/4+f*.35)*.145)],.006,'steel',4) for k in range(4)]
-    h=(x0*.55+x1*.45,.17); s=(h[0]-.09,.4); t=(x1-.1,.42); b.tube([(x0,0,.175),(h[0],0,h[1]),(t[0],0,t[1]),(s[0],0,s[1]),(x0,0,.175)],.02,m,8); b.tube([(h[0],0,h[1]),(s[0],0,s[1])],.02,m,8); b.tube([(x1,0,.175),(x1-.09,0,.52)],.02,m,8); b.tube([(x1-.08,-.13,.545),(x1-.08,.13,.545)],.016,'dark',6); b.cyl(h[0],.03,h[1],.05,.02,'must','Y',seg=14,bev=0); b.box(s[0],0,.425,.15,.09,.035,'dark',.015); b.cyl(x1-.03,0,.47,.03,.04,'glassW','X',seg=10,bev=0); return h,s
-def bike(i,f):
-    c,hh=C4[i]; b=B(); h,s=cyc(b,-.16,.38,'red',f); rideB(b,s[0]+.01,c,hh,i,f,h); X=-.47; b.box(X,0,.2,.42,.42,.05,'timber',.01)
-    [b.box(X,t*.205,.245+.07*k,.44,.028,.058,'wood',.008) for t in(-1,1) for k in(0,1)]; [b.box(X+t*.205,0,.245+.07*k,.028,.42,.058,'wood',.008) for t in(-1,1) for k in(0,1)]; [b.torus(X,t*.25,.13,.11,.02,'dark','Y') for t in(-1,1)]; [b.cyl(X,t*.25+.02,.13,.03,.04,'must','Y',seg=10,bev=0) for t in(-1,1)]; b.tube([(X+.2,0,.22),(-.16,0,.2)],.018,'steelD',6); return b.mesh('bi')
-def peep(i,f): c,h=(('red','must'),('blue','dark'),('must','teal'),('teal','must'),('white','red'),('purple','must'))[i]; b=B(); walkB(b,0,c,h,i,f); return b.mesh('pp')
-def ride(i,f): c,h=C4[i]; b=B(); q,s=cyc(b,-.24,.3,('teal','red','must','blue')[i],f); rideB(b,s[0]+.01,c,h,i+2,f,q); b.box(.34,0,.36,.15,.2,.12,'wood',.02); return b.mesh('rd')
 def item(k):
     b=B()
     if k=='ore': [b.sph(x,y,z,.13,'oreI',ico=1,jit=.12,seed=i) for i,(x,y,z) in enumerate(((0,.1,.09),(.15,-.06,.09),(-.13,-.06,.09),(.02,0,.24)))]
@@ -530,7 +492,6 @@ def rock(s):
     for i in range(5): a=r.uniform(0,6.3); d=r.uniform(.05,.3); b.sph(math.cos(a)*d,math.sin(a)*d,.06,r.uniform(.1,.2),'oreI',ico=1,jit=.16,seed=s*9+i)
     b.sph(.05,.02,.1,.23,'oreI',ico=1,jit=.16,seed=s); return b.mesh('rk')
 def crock(s): b=B(); r=random.Random(s+40); [b.sph(math.cos(i*1.3+s)*r.uniform(.05,.28),math.sin(i*1.3+s)*r.uniform(.05,.28),.06,r.uniform(.1,.2),'oreC' if i%3 else 'rock',ico=1,jit=.16,seed=s*9+i) for i in range(6)]; b.sph(.05,.02,.1,.22,'rock',ico=1,jit=.16,seed=s); return b.mesh('ck')
-def sap(s): b=B(); rtree(b,0,0,0,.62+.12*s,'lf' if s%2 else 'lf2'); return b.mesh('sp')
 def bench(): b=B(); [b.box(0,-.1+.075*i,.17,.84,.06,.03,'wood',.008) for i in range(4)]; [b.box(0,.17+.015*i,.24+.08*i,.84,.025,.06,'wood',.008) for i in range(3)]; [(b.box(t*.34,.02,0,.04,.28,.16,'dark',.012), b.box(t*.34,.19,.16,.035,.03,.28,'dark',.008), b.box(t*.34,.0,.3,.04,.26,.025,'dark',.008), b.box(t*.34,-.11,.16,.03,.03,.15,'dark',.005)) for t in(-1,1)]; return b.mesh('be')
 if job in('b','all'):
     for k,n in dict(smelt=3,bike=3,tube=2,gear=2,tire=2,h0=2,h1=2,h2=2,h3=2,wire=2,cabin=3).items(): ms(floor(n,k,1),f'g_{k}',n,FH+.1,0); ms(roof(n,k),f'r_{k}',n,1.9 if k=='smelt' else 1.2,0); ms(floor(n,k,0),f'u{n}_{k}',n,FH,0)
@@ -548,7 +509,6 @@ if job in('p','all'):
             for f in range(4):
                 me=fn(i,f)
                 for d in range(4): go.hide_render=False; shot([put(me,0,0,0,d*PI/2)],f'{name}{i}_{d}{f}',w,h,.12,up)
-    two(cart,'cart',4,184,150,.28); two(bike,'cyc',4,190,156,.36); two(peep,'peep',6,130,122,.3); two(ride,'ride',4,150,148,.36)
     for i,c in enumerate(('red','must','roofG')): ms(stall(c),f'stall_{i}',1.3,1.3)
     ms(lamp(),'lamp',.5,1.45); ms(pole(),'pole',.4,2.4); ms(bench(),'bench',.9,.5)
     ms(pylon(5.2),'pyA',1,5.6); ms(pylon(3.0),'pyB',1,3.4)
@@ -556,10 +516,8 @@ if job in('p','all'):
     for i in range(3): ms(balloon(i),f'balloon_{i}',2,3.6,0)
     two(animal,'pet',4,96,80,.12)
     for k in range(5): ms(prop(k),f'prop_{k}',.9 if k<4 else 1.1,.6 if k<4 else 1.1)
-    for k in('leaf1','leaf2','leaf3','pink','pine','snowpine'):
-        for s in range(3): ms(bld.tree(k,s*5+1),f't_{k}_{s}',2,2.7,True,0,(1.3,1.14,1.0)[s])
     for s in range(3): ms(crock(s),f'crock_{s}',.9,.35)
-    for s in range(3): ms(rock(s),f'rock_{s}',.9,.35); ms(sap(s),f'sap_{s}',.8,1.0)
+    for s in range(3): ms(rock(s),f'rock_{s}',.9,.35)
 if job in('i','all'):
     go.hide_render=True
     for k in('ore','ingot','tube','gear','rubber','tire','bike','copper','wire','cabin'): shot([put(item(k),0,0,0,.35)],'it_'+k,192,192,0,.14,192/.78)
