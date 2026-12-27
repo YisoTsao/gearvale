@@ -154,7 +154,7 @@ function SaveBar() {
   return <div className="p savebar" role="alert"><span>{o ? t(o === 'busy' ? 's.other' : 's.newer') : at ? t('s.failAt', { t: time(at) }) : t('s.fail')}</span>{o !== 'busy' && <button onClick={() => (o ? location.reload() : void game.save())}>{t(o ? 's.reload' : 's.retry')}</button>}</div>
 }
 function Reward() {
-  const i = ui((q) => q.reward); if (i === null) return null
+  const i = ui((q) => q.reward), up = ui((q) => q.stage); if (i === null || up) return null
   return <div className="p banner" role="status"><small>{t('o.done')}</small><b>{t(okey(i, 't'))}</b><p><I n="plus" s={16} /><span><em>{t('o.get')}</em>{t(okey(i, 'get'))}</span></p><p><I n="home" s={16} /><span><em>{t('o.chg')}</em>{t(okey(i, 'chg'))}</span></p></div>
 }
 function Finale() {

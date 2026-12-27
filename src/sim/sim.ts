@@ -323,8 +323,8 @@ export class Sim {
   /** 每種原料能放多少、做哪些東西；樓層變了才重算 */
   private specs = new WeakMap<Bld, { n: number; in: Bag; out: Bag }>()
   private spec(b: Bld) { let q = this.specs.get(b); if (!q || q.n !== b.floors.length) { q = { n: b.floors.length, in: bag(), out: bag() }; for (const k of b.floors) { for (const [i, c] of DEFS[k].in) q.in[i] += inCap(k as Craft, c); const o = DEFS[k].out; if (o) q.out[o]++ } this.specs.set(b, q) } return q }
-  /** 升級還缺幾個（含路上的） */
-  private owed(it: Item) { return this.ask ? (this.saving[it] ?? 0) - this.hall.inv[it] - this.hall.inc[it] : 0 }
+  /** 鎮公所急著要幾個（扣掉路上的）：升級的材料，還有蓋一棟民宅的鐵錠 */
+  private owed(it: Item) { const n = Math.max(this.ask ? this.saving[it] ?? 0 : 0, it === 'ingot' && this.tier > 1 ? HOUSE_INGOTS : 0); return n && n - this.hall.inv[it] - this.hall.inc[it] }
   /** 鎮公所下一級要的材料，先替它備著 */
   private get saving(): Partial<Bag> { return this.geo.home ? TIERS[this.tier]?.cost ?? {} : {} }
   /** 還想要幾個（扣掉路上的） */

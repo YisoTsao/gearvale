@@ -6,7 +6,7 @@ const film = async (name, fn) => { await p.evaluate(fn); let ms = 0; for (const 
 const busy = () => p.evaluate(() => window.__pfm.game.scene.busy())
 await film('new', () => { const s = window.__pfm.game.sim; s.place('gear', 3, 14); s.place('mine', 7, 12) }); ok('蓋好後動畫結束', (await busy()) === 0)
 await film('house', () => { const s = window.__pfm.game.sim; s.place('house', 10, 13); s.place('house', 12, 13); s.place('house', 10, 15) })
-await film('floor', () => { const s = window.__pfm.game.sim; s.addFloor(s.occ[(14 + 252) * 640 + 56 + 3], 'gear') })
+await film('floor', () => { const s = window.__pfm.game.sim; s.addFloor(s.occ[(14 + 252) * 640 + 56 + 3]) })
 await film('join', () => { const s = window.__pfm.game.sim; s.place('house', 12, 15) })
 await p.screenshot({ path: 'shots/b-end.png' })
 ok('規則立刻生效，動畫中也能繼續操作', await p.evaluate(() => { const { game } = window.__pfm, s = game.sim, n = s.blds.size; s.place('house', 4, 18); game.scene.draw(16); const a = game.scene.busy(); s.place('house', 6, 18); game.scene.draw(16); s.undo(); game.scene.draw(16); return s.blds.size === n + 1 && a > 0 }))

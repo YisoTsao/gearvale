@@ -4,7 +4,7 @@ import { BOUNDS, MAXT, TIERS, areaTier, boundsOf, capTier, floorFee, needOf, tie
 import { CH, WX, WY, ck, idx } from '../src/sim/map'
 import { Sim, VER, type Save } from '../src/sim/sim'
 import { STAGES, TOP, World } from '../src/sim/world'
-import { put, run } from './helpers'
+import { chain, put, run } from './helpers'
 
 const KINDS = Object.keys(DEFS) as Kind[]
 const at = (tier: number, order = [0, 3, 6, 9][Math.min(3, tier - 1)]!) => { const s = Sim.fresh(); s.order = order; s.tier = tier; s.step(); s.stock.ingot = s.stock.tube = 900; return s }
@@ -62,3 +62,4 @@ describe('舊存檔', () => {
     const r = Sim.load({ ...v8(copy(at(4))), order: 7, blds: [...copy(at(1)).blds, { ...o.blds.at(-1)!, kind: 'depot', x: WX + 6, y: 14, floors: ['depot'] } as never] }); expect(r.tier).toBe(3); expect(r.kept.has('depot')).toBe(true); expect(r.lock('depot')).toBeNull(); expect(r.lock('farm')?.k).toBe('e.tier'); expect(Sim.load(copy(r)).kept.has('depot')).toBe(true)
   })
 })
+it('條件一到就優先送材料：照一般玩法蓋出來的小鎮，第 3 級等不到兩分鐘', () => { const s = Sim.fresh(); expect(chain(s)).toBe(true); const w = new World(s); while (s.order < 6 && s.tick < 40000) w.step(); let t = 0; while (!w.ready && t < 200 * 20) { w.step(); t++ } expect(t / 20).toBeLessThan(120); expect(w.upgrade()).toBeNull() })

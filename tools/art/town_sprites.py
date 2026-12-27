@@ -1,4 +1,4 @@
-"""機械小鎮精靈圖：樓層模組、屋頂、鎮公所、人車。用法 town_sprites.py b|p|i|all [名稱開頭]"""
+"""機械小鎮精靈圖：樓層模組、屋頂、鎮公所、人車。用法 town_sprites.py b|p|i|all [名稱開頭，可用逗號分開]"""
 import sys,json,os; from lib import *; import bld
 reset(); bld.build_all(); H=os.path.dirname(os.path.abspath(__file__)); OUT=os.path.normpath(H+'/../../art-raw/town')+'/'; os.makedirs(OUT,exist_ok=True)
 M('roofT','#D9694A',.7,noise=.08); M('roofG','#3F8F80',.65,noise=.08); M('roofB','#4F7FA8',.65,noise=.07); M('roofY','#E8A93C',.65,noise=.07); M('roofP','#8C5B6E',.7,noise=.07)
@@ -8,7 +8,7 @@ R_=random.Random(4); PPU=128/2**.5; FH=.92; co=setup(100,100,1,(0,0,0),20,transp
 job=sys.argv[1]; only=sys.argv[2] if len(sys.argv)>2 else ''
 g=B(); g.box(0,0,-.02,60,60,.02,'white',0); go=put(g.mesh('g'),0,0); go.is_shadow_catcher=True
 def shot(objs,name,w,h,right=0,up=0,ppu=PPU):
-    if not name.startswith(only): [bpy.data.objects.remove(o) for o in objs]; return
+    if not name.startswith(tuple(only.split(','))): [bpy.data.objects.remove(o) for o in objs]; return
     sc.render.resolution_x=w; sc.render.resolution_y=h; co.data.ortho_scale=max(w,h)/ppu; co.location=base+q@Vector((right,up,0)); render(OUT+name+'.png'); meta[name]=[w,h,round(w/2-right*ppu,1),round(h/2+up*ppu,1)]
     for o in objs: bpy.data.objects.remove(o)
 def ms(me,name,n,H,sh=True,rot=0,sc_=1): # n=佔地 H=高
@@ -563,4 +563,4 @@ if job in('p','all'):
 if job in('i','all'):
     go.hide_render=True
     for k in('ore','ingot','tube','gear','rubber','tire','bike','copper','wire','cabin'): shot([put(item(k),0,0,0,.35)],'it_'+k,192,192,0,.14,192/.78)
-json.dump(meta,open(OUT+f'meta_{job}{only}.json','w')); print('done',len(meta))
+json.dump(meta,open(OUT+f'meta_{job}{only[:8]}.json','w')); print('done',len(meta))

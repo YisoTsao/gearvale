@@ -103,9 +103,8 @@ export class World {
   // ---------- 每步 ----------
   step() {
     this.tick++; for (const c of this.cities) { c.sim.step(); if (c.id !== this.cur) c.sim.ev = [] }
-    if (!this.open) return; if (this.tick % 10 === 0) for (const c of this.cities) this.load(c)
+    if (this.tick % 20 === 0) this.rules(); if (!this.open) return; if (this.tick % 10 === 0) for (const c of this.cities) this.load(c)
     let gone = false; for (const s of this.ships) { if (!s.done && this.tick >= s.at) this.arrive(s); if (this.tick >= s.end) gone = true } if (gone) this.ships = this.ships.filter((s) => this.tick < s.end)
-    if (this.tick % 20 === 0) this.rules()
   }
   /** 這條航線這一趟要載什麼、載多少；0 是先不送 */
   lot(r: Route): { item: Item; n: number } {
