@@ -1,7 +1,7 @@
 """把 art-raw 的原圖整理成遊戲用圖集：public/a/*.webp 與 src/data/atlas.json。加 --sprites 只重做精靈圖，不動底圖"""
 import json,os,glob,sys,numpy as np
 from PIL import Image
-R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; T=R+'art-raw/town/'; A=R+'public/a/'; os.makedirs(A,exist_ok=True); ONLY='--sprites' in sys.argv; [os.remove(f) for f in glob.glob(A+'*') if not(ONLY and os.path.basename(f)[0] in 'gfw') and os.path.basename(f)!='water.webp']
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+'/'; T=R+'art-raw/town/'; A=R+'public/a/'; os.makedirs(A,exist_ok=True); ONLY='--sprites' in sys.argv; [os.remove(f) for f in glob.glob(A+'*') if os.path.basename(f)[0]!='x' and not(ONLY and os.path.basename(f)[0] in 'gfw') and os.path.basename(f)!='water.webp']
 mt={}; [mt.update(json.load(open(f))) for f in sorted(glob.glob(T+'meta_[bp]*.json'),key=os.path.getmtime)]; SC={n:v[4] for n,v in mt.items() if len(v)>4}; mt={n:v[:4] for n,v in mt.items() if not(n[:4] in('peep','cart','ride') or n[:3]=='cyc') or n in SC} # 第五個數字是放大倍率；舊的人物圖不要了
 def soft(im):  # 影子調淡、偏藍綠
     a=np.asarray(im.convert('RGBA')).astype('f4')/255; al=a[...,3]; sh=(a[...,:3].max(-1)<.06)&(al<.97); o=a.copy(); o[...,3]=np.where(sh,np.clip(al-.07,0,1)*.62,al); o[sh,:3]=(.07,.20,.24); return Image.fromarray((o*255).round().astype('u1'))
