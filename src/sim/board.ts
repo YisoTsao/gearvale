@@ -32,7 +32,7 @@ export const TERMS: Record<Gift, { sec: number; part: number }> = { men: { sec: 
 /** 沒接的訂單多久換一張、完成後和跳過後多久有下一張（秒） */
 export const OFFER = 150, REST = 80, SKIP = 12
 /** 誰會要這種東西；沒列的不會出現在支線 */
-export const ASKS: Partial<Record<Item, Who>> = { ingot: 'wen', tube: 'shi', gear: 'di', tire: 'ling', bike: 'wen', copper: 'shi', wire: 'di', food: 'ling', post: 'wen', chip: 'di' }
+export const ASKS: Partial<Record<Item, Who>> = { ingot: 'wen', tube: 'shi', gear: 'di', tire: 'ling', bike: 'wen', copper: 'shi', wire: 'di', food: 'ling', post: 'wen', chip: 'di', goods: 'ling' }
 /** 一張支線最多要幾個 */
 export const MAX_ASK = 30
 const POOL = Object.keys(ASKS) as Item[], GIFTS: Gift[] = ['deco', 'store', 'men']
@@ -108,7 +108,7 @@ export class Board {
   private pick(L: Gift[]): Gift { return L.find((g) => this.can(g)) ?? 'brisk' }
   private grant(g: Gift) { if (g === 'brisk') this.brisk = S(BRISK_SEC); else { this.gifts[g]++; if (g === 'men') this.s.hire(1); else this.s.touch() } }
   private done(k: Focus) {
-    const q = k === 'side' ? this.side : this.event; if (!q) return; this.grant(q.gift); const m = k === 'side' ? msg('n2.sideDone', { w: `@w.${sideBy(this.side!)}`, g: `@${gk(q.gift)}` }) : msg(this.event!.t === 'night' ? 'n2.nightDone' : 'n2.festDone', { g: `@${gk(q.gift)}` }); if (k === 'side') { const id = this.side!.mark; this.side = null; if (id) { this.marks[id] = MARKS[id].n; this.note(id); this.rest = S(REST); this.settle(k); this.s.ev.push({ t: 'mark', m: id, g: q.gift }); return } this.rest = S(REST); this.say(m, true); this.settle(k) } else this.close(m, true)
+    const q = k === 'side' ? this.side : this.event; if (!q) return; this.grant(q.gift); this.s.folk.thank(); const m = k === 'side' ? msg('n2.sideDone', { w: `@w.${sideBy(this.side!)}`, g: `@${gk(q.gift)}` }) : msg(this.event!.t === 'night' ? 'n2.nightDone' : 'n2.festDone', { g: `@${gk(q.gift)}` }); if (k === 'side') { const id = this.side!.mark; this.side = null; if (id) { this.marks[id] = MARKS[id].n; this.note(id); this.rest = S(REST); this.settle(k); this.s.ev.push({ t: 'mark', m: id, g: q.gift }); return } this.rest = S(REST); this.say(m, true); this.settle(k) } else this.close(m, true)
   }
   /** 沒做完：貨還回去。鐵錠這類回倉庫，零件和腳踏車回到做它的工坊 */
   private back(it: Item, n: number) { const s = this.s; if (!n) return; const b = s.store(it) ? s.hall : [...s.blds.values()].find((q) => s.makes(q, it)) ?? s.hall; b.inv[it] += n }
