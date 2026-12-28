@@ -1,6 +1,7 @@
 /** 繁體中文字典：玩家看得到的字都放這裡。{x} 是代入值 */
 export const zh = {
   title: '齒輪谷', lang: '語言',
+  'fl.town': '小鎮', 'fl.hill': '礦山', 'fl.wild': '新大陸', 'fl.tower': '展覽塔', 'fl.center': '市中心', 'fl.all': '看全景', 'fl.hide': '收起介面', 'fl.show': '打開介面', 'fl.wait': '正在蓋…', 'fl.spots': '看點', 'fl.cities': '城市',
   'fx.night': '天黑／天亮',
   'i.ore': '鐵礦', 'i.ingot': '鐵錠', 'i.tube': '鋼管', 'i.gear': '齒輪', 'i.rubber': '橡膠', 'i.tire': '輪胎', 'i.bike': '腳踏車', 'i.copper': '銅礦', 'i.wire': '銅線', 'i.cabin': '車廂',
   'b.mine': '鐵礦場', 'b.rubber': '膠園', 'b.smelt': '熔鐵坊', 'b.tube': '軋管坊', 'b.gear': '齒輪坊', 'b.tire': '輪胎坊', 'b.bike': '車行', 'b.copper': '銅礦場', 'b.wire': '拉線坊', 'b.cabin': '車廂廠', 'b.station': '纜車站', 'b.house': '民宅', 'b.hall': '鎮公所',
