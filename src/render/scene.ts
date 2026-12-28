@@ -52,6 +52,8 @@ interface CV { seen: number; c: Container; body: Sprite; it: Sprite; x: number; 
 export interface Person { who: Who | null; id: number; s: Container; /** 說話時停下腳步 */ w?: Walk }
 interface Walk { s: Sprite; a: number; b: number; p: number; d: number; v: number; ride: boolean; o: number; stop: number; k: number }
 
+/** 沙盒花圃一格裡三叢花的位置 */
+const BED = [[0.28, 0.66], [0.72, 0.6], [0.5, 0.26]] as const
 export class Scene {
   app = new Application(); spr!: Record<string, Spr>; sim!: Sim
   cam = { x: 1280, y: 0, z: 1 }; private t = 0; private moved = true; private topo = -1; private stage = -1; lowMotion = false; /** 快速建造：不播施工演出 */ quick = false; private calm = false; private star!: Texture; night = 0; /** 畫面的時刻（毫秒），跟著模擬的時鐘走 */ dayT = 0; private clockAt = 0; private fair!: Fair
@@ -144,7 +146,7 @@ export class Scene {
 
   // ---------- 地圖與建築 ----------
   private rebuild() {
-    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order * 10 + s.tier; this.dirty = false; this.fence(); this.scan(); this.roads(); const by = s.byChunk(), here: Bld[] = []; for (const k of this.near) { const L = by.get(k); if (L) here.push(...L) } const Y = yards(s, here); for (const L of [this.trees, ...this.woods.values()]) for (const t of L) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => this.geo.inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = (L !== this.trees || this.geo.home) && !s.occ[t.i] && !s.road[t.i] && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
+    const t0 = performance.now(), s = this.sim; this.topo = s.topo; this.stage = s.order * 10 + s.tier; this.dirty = false; this.fence(); this.scan(); this.roads(); const by = s.byChunk(), here: Bld[] = []; for (const k of this.near) { const L = by.get(k); if (L) here.push(...L) } const Y = yards(s, here); for (const L of [this.trees, ...this.woods.values()]) for (const t of L) { const x = xOf(t.i), y = yOf(t.i), o = (a: number, b: number) => this.geo.inside(a, b) && s.occ[idx(a, b)]! > 0; t.s.visible = (L !== this.trees || this.geo.home) && !s.occ[t.i] && !s.road[t.i] && !s.decor.has(t.i) && !o(x - 1, y) && !o(x, y + 1) && !o(x - 1, y + 1) && !Y.has(t.i) }
     for (const [id, v] of this.bv) { const b = s.blds.get(id); if (b && this.near.has(ckAt(b.x, b.y))) continue; if (!b) this.puffAt(v.c.x, v.c.y, 8); this.kill(v); this.bv.delete(id) }
     const was = new Set(this.bv.keys()), first = !this.bv.size || this.calm; let left = first ? 900 : 60
     for (const b of here) {
@@ -168,6 +170,7 @@ export class Scene {
     const lamp = (x: number, y: number) => { put('lamp', x, y); const [a, b] = this.px(x, y, 1.15), g = new Sprite(this.warm); g.anchor.set(0.5); g.position.set(a, b); g.scale.set(lit ? 1.6 : 1.5); if (lit) g.tint = 0xfff2cf; const h = new Sprite(this.warm); h.anchor.set(0.5); h.position.set(a, b + 45); h.scale.set(lit ? 3.7 : 3.4, lit ? 1.95 : 1.8); h.alpha = 0.6; this.lampGlow.addChild(g, h) }
     const mine = this.lanes();
     const lit = s.order >= POWERED; if (s.order > 0) { for (const [x, y] of [[15.2, 16.2], [24.8, 16.2], [15.2, 21.8], [24.8, 21.8]] as const) lamp(x, y); for (const i of mine) { const x = xOf(i), y = yOf(i); if ((x * 2 + y * 3) % 5) continue; for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) { const j = idx(x + dx, y + dy); if (this.geo.inside(x + dx, y + dy) && !s.walk(j)) { lamp(x + 0.5 + dx * 0.43, y + 0.5 + dy * 0.43); break } } } }
+    for (const [i, k] of s.decor) { const x = xOf(i), y = yOf(i); if (!this.near.has(ckAt(x, y))) continue; if (k === 'lamp') lamp(x + 0.5, y + 0.5); else if (k === 'bloom' || k === 'tulip') for (const [dx, dy] of BED) put(`fl_${k === 'bloom' ? 'hydrangea' : 'tulip'}${dx > 0.5 ? 0 : 1}`, x + dx, y + dy); else put(k === 'bench' ? 'bench' : `t_${k === 'leaf' ? 'leaf1' : k}_${(x * 7 + y * 3) % 3}`, x + 0.5, y + 0.5) }
     const zc = this.zoneCells(here)
     // 路邊的花台、木箱、信箱、盆栽和水井；同一格的位置固定，不會每次重畫就換
     for (const i of mine) { const x = xOf(i), y = yOf(i), h = (((x * 7 + y * 11 + 500) % 9) + 9) % 9, zn = zc.get(i), lush = zn && policyOf(zn.policy).lush; if (h > (lush ? 6 : zn ? 4 : 3) || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return this.geo.inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !this.geo.fix[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(zn && (h > 2 || h === 1) ? (h > 4 ? (h === 5 ? 'prop_0' : 'prop_3') : `zd_${zn.use}`) : `prop_${Math.min(h, 3)}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }

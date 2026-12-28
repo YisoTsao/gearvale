@@ -10,6 +10,7 @@
 - 數值在 `src/sim/data.ts`，委託在 `src/sim/orders.ts`，地圖在 `src/sim/map.ts`（要和 `tools/art/town_ground.py` 的礦地、沃土位置一致）
 - 美術：`tools/art/*.py` 用 Blender Python 模組（`uv pip install bpy==5.3.1`，Python 3.13）。`town_sprites.py all`、`people_sprites.py`（人物）、`flora_sprites.py`（花草樹木）、`town_ground.py art-raw/town/ground.png 7680 4320 9 6 --quad`，再加 `--mask` 算瀑布遮罩、`--field` 算水流資料，最後用 `tools/pack.py` 整理成 `public/a/`
 - 居民需求的建築（菜園、雜貨鋪、日用品）：在 `tools/art` 跑 `home_sprites.py`（約 1 分鐘，輸出到 `art-raw/home`），再回到根目錄跑 `python3 tools/pack_home.py`。驗收：`node tools/folk.mjs`
+- 自由沙盒工具列的裝飾小圖：圖集改過之後，在根目錄跑 `python3 tools/pack_decor.py`。目標、評級、成就和沙盒的驗收：`node tools/goals.mjs`
 - 地標（待修與修好）：在 `tools/art` 跑 `town_ground.py ../../art-raw/marks/t.png 7680 4320 20 6 --mark=mill,0+mill,1+mill2,0+mill2,1+light,0+light,1+view,0+view,1+mine,0+mine,1` 和 `marks.py ../../art-raw/marks/rotor.png`（風車葉片），再用 `tools/pack_marks.py` 整理成 `public/a/m.webp`、`m_pic.webp` 與 `src/data/marks.json`。只算地標附近的小塊，不用重算整張地面
 - 角色與開場漫畫：`cast_sprites.py face|hero|map|story`，再用 `tools/pack_cast.py` 整理成 `public/a/c_*.webp` 與 `src/data/cast.json`，和建築圖集分開
 - 字型：`tools/font.py <chiron-goround-tc 的 files 資料夾>`，新增中文字後要重跑。用 `@fontsource/chiron-goround-tc` 5.x，6.0.0 的中文檔沒有英數字
