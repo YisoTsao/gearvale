@@ -1,8 +1,9 @@
 import { Scene, type Ghost, type Person, type Shade } from '../render/scene'
+import { DECORS } from '../sim/decor'
 import { DEFS, MARKS, PORTS, USES, HOUSE_INGOTS, STATION_TUBES, type Item, type Kind } from '../sim/data'
 import { CH, WX, WY, ckAt, ckx, cky, idx, xOf, yOf } from '../sim/map'
 import { ORDERS, okey } from '../sim/orders'
-import { HILL, WIDE, areaTier, floorFee } from '../sim/hall'
+import { HILL, WIDE, areaTier } from '../sim/hall'
 import type { Focus, Gift } from '../sim/board'
 import { DEMO, demo } from '../render/fine'
 import type { MarkId } from '../sim/marks'
@@ -23,8 +24,8 @@ export const FOLK_TOOLS: typeof TOOLS = ([['garden', 'Y'], ['shop', 'U']] as con
 /** 過橋之後多出來的工具 */
 export const WILD_TOOLS: typeof TOOLS = ([['depot', 'T'], ['farm', 'F'], ['inn', 'I'], ['lab', 'L']] as const).map(([kind, key]) => ({ tool: { k: 'bld' as const, kind }, key }))
 /** 工具變多之後分成幾類 */
-export const TABS: Record<Tab, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'farm', 'lab'], live: ['house', 'garden', 'shop', 'inn'], move: ['station', 'depot', ...PORTS], mark: [...MARKS, 'wonder'] }
-export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); return [all[0]!, ...TABS[tab].filter((kind) => (kind !== 'station' && kind !== 'garden' && kind !== 'shop') || game.sim.geo.home).map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
+export const TABS: Record<Exclude<Tab, 'deco'>, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'farm', 'lab'], live: ['house', 'garden', 'shop', 'inn'], move: ['station', 'depot', ...PORTS], mark: [...MARKS, 'wonder'] }
+export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); if (tab === 'deco') return [all[0]!, ...DECORS.map((d) => ({ tool: { k: 'deco' as const, d }, key: '' }))]; return [all[0]!, ...TABS[tab].filter((kind) => (kind !== 'station' && kind !== 'garden' && kind !== 'shop') || game.sim.geo.home).map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
 /** 分區的名字：玩家取的，或名稱庫裡的 */
 export const zoneKey = (z: Pick<Zone, 'id' | 'use' | 'name'>) => z.name || `@z.${z.use}.${(z.id - 1) % NAMES}`
 export const toolsNow = () => { const s = game.sim; return [...TOOLS, ...(s.folk.open ? FOLK_TOOLS : []), ...(s.hill ? MT_TOOLS.filter((q) => q.key !== '0' || game.sim.geo.home) : []), ...(s.wide ? WILD_TOOLS : [])] }
@@ -101,6 +102,7 @@ export class Game {
   pauseRoute(id: number) { const r = this.world.routes.find((q) => q.id === id); if (r) { r.on = !r.on; sound.play('tick'); this.bump() } }
   private news(L: WorldEv[]) {
     for (const e of L) if (e.t === 'tier') { this.select(0); ui.setState({ stage: e.n }); setTimeout(() => ui.setState((s) => (s.stage === e.n ? { stage: 0 } : {})), 10000); sound.play('order'); void this.save(); if (this.world.cur === 'home') { if (e.n === HILL) setTimeout(() => this.hill(), 2500); else if (e.n === WIDE) setTimeout(() => this.wild(), 2500); else if (e.n === 2) this.scene.tour(33, 20) } } else if (e.t === 'city') { say('r.city', { c: `@v.${e.id}` }); sound.play('order'); void this.save() } else if (e.t === 'deal') { say('r.dealOk', { c: `@v.${e.id}`, i: `@i.${e.item}`, n: e.n }); sound.play('got') }
+      else if (e.t === 'feat') { say('ft.new', { f: `@ft.${e.id}` }); sound.play('order'); void this.save() }
       else if (e.t === 'wonder') { this.scene.wonder = this.world.phase; this.scene.touch(); say('r.wonder', { n: e.n }); sound.play('order'); void this.save(); if (e.n >= 3) setTimeout(() => ui.setState({ finale: true, won: true, atlas: false }), 5000) }
   }
   async retryRead() { ui.setState({ gate: null }); const s = await this.restore(); if (s) { this.hold = false; this.swap(s); ui.setState({ intro: false, saveErr: false }) } else if (!ui.getState().gate) ui.setState({ intro: true }) }
@@ -128,7 +130,7 @@ export class Game {
   undo() { this.act(this.sim.undo(), msg('t.undone')) }
   redo() { this.act(this.sim.redo(), msg('t.redone')) }
   /** 點一下就放下的工具：建造與搬移 */
-  private drops(t: Tool) { return t?.k === 'bld' || t?.k === 'move' }
+  private drops(t: Tool) { return t?.k === 'bld' || t?.k === 'move' || t?.k === 'deco' }
   /** 手上的東西能不能轉向 */
   canTurn() { const t = ui.getState().tool; return t?.k === 'move' ? t.ids.length > 1 || t.ids.every((i) => { const b = this.sim.blds.get(i); return b && this.sim.turns(b.kind) }) : t?.k === 'bld' && this.sim.turns(t.kind) }
   /** 轉向：拿著建築就轉手上的，否則轉選取的那棟 */
@@ -138,7 +140,7 @@ export class Game {
   splitSel() { const w = this.sim.recipe(ui.getState().sel); if (this.act(this.sim.split(ui.getState().sel), msg(w ? 't.unfused' : 't.split'))) sound.play('del') }
   mergeSel() { const id = ui.getState().sel; if (this.act(this.sim.merge(id))) { sound.play('build'); const g = this.sim.group(id); if (g) say('t.joined', { c: `@c.${g.shape}` }) } }
   /** 選到的建物升一級；只會加高自己，不會變成別種 */
-  addFloor() { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; const L = this.sim.lows(b.id), n = L[0]!.floors.length + 1; if (this.act(b.kind === 'house' ? this.sim.raiseAll(b.id) : this.sim.addFloor(b.id), msg('t.floorUpCost', { b: b.kind === 'house' ? this.label(b.id) : `@b.${b.kind}`, n, c: floorFee(n) * L.length }))) sound.play('floor') }
+  addFloor() { const b = this.sim.blds.get(ui.getState().sel); if (!b) return; const L = this.sim.lows(b.id), n = L[0]!.floors.length + 1; if (this.act(b.kind === 'house' ? this.sim.raiseAll(b.id) : this.sim.addFloor(b.id), msg('t.floorUpCost', { b: b.kind === 'house' ? this.label(b.id) : `@b.${b.kind}`, n, c: this.sim.lift(n) * L.length }))) sound.play('floor') }
   /** 升級鎮公所 */
   upgradeHall() { if (this.act(this.world.upgrade())) this.flush() }
   /** 去看起始小鎮的鎮公所 */
@@ -164,6 +166,9 @@ export class Game {
   /** 從年表開始修一個地標 */
   repair(m: MarkId) { const e = this.sim.geo.home ? this.sim.board.repair(m) : msg('e.homeOnly'); if (this.act(e)) { ui.setState({ book: false, job: 'side' }); void this.save() } }
   seeMark(m: MarkId) { if (!this.sim.geo.home) return void toast(msg('e.homeOnly'), true); ui.setState({ book: false }); this.setTool(null); this.scene.stay(); this.scene.seeMark(m) }
+  // ---------- 長期目標 ----------
+  aims(on: boolean) { if (on) { this.setTool(null); this.talk(null) } ui.setState({ aims: on }); this.bump() }
+  sandbox(on: boolean) { if (!this.act(this.world.sandbox(on), msg(on ? 'sb.started' : 'sb.ended'))) return; sound.play(on ? 'order' : 'tick'); this.setTool(null); ui.setState({ aims: !on, job: '', finale: false, won: false, tab: on ? 'deco' : ui.getState().tab === 'deco' ? 'make' : ui.getState().tab }); void this.save() }
   // ---------- 支線訂單和事件 ----------
   takeSide() { this.sim.board.accept(); sound.play('tick'); this.bump(); void this.save() }
   dropSide() { this.sim.board.drop(); ui.setState({ job: '' }); sound.play('del'); this.bump() }
@@ -186,13 +191,15 @@ export class Game {
         // 剛蓋好的那棟還在游標下面：這不是錯誤，等游標移開再預覽下一棟
         const mine = this.fresh.length > 0 && this.fresh.some(([a, b]) => a >= x && a < x + n && b >= y && b < y + n); if (this.fresh.length && !mine) this.fresh = []
         if (mine) m = msg('t.built', { b: `@b.${tool.kind}` }); else { ok = !why; bad = !!why; const S = this.shade(tool.kind, x, y), join = ok ? s.preview([S]) : null; m = why ?? (join ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : ok && s.mayFuse(S) ? msg('t.canFuse', { c: `@c.${s.mayFuse(S)!.id}` }) : this.tip(tool.kind, x, y)); g = { k: 'set', set: [S], ok, join }; if (ok) this.plan = () => { const e = s.place(tool.kind, x, y, S.rot); if (!e) { this.fresh = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.fresh.push([x + i, y + j]) } return e } }
+      } else if (tool.k === 'deco') {
+        const i = this.sim.geo.inside(...h) ? idx(...h) : -1, why = i < 0 ? msg('e.out') : s.canDecor(i), same = i >= 0 && s.decor.get(i) === tool.d; ok = !why && !same; bad = !!why; m = why ?? msg(same ? 't.decor' : 't.decorOk', { d: `@dc.${tool.d}` }); g = i < 0 ? null : { k: 'road', path: [i], ok: !why }; if (ok) this.plan = () => s.putDecor(i, tool.d)
       } else if (tool.k === 'move') {
         const B = tool.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), L = spin(B, this.rot), X = Math.min(...L.map((b) => b.x)), Y = Math.min(...L.map((b) => b.y)), W = Math.max(...L.map((b) => b.x + b.n)) - X, H = Math.max(...L.map((b) => b.y + b.n)) - Y, dx = h[0] - ((W - 1) >> 1) - X, dy = h[1] - ((H - 1) >> 1) - Y
         const to: Spot[] = L.map((b) => ({ id: b.id, x: b.x + dx, y: b.y + dy, rot: this.sim.turns(B[0]!.kind) ? b.rot : 0 })), set: Shade[] = to.map((q, i) => ({ ...B[i]!, ...q })), why = s.canMove(to), join = why || B[0]!.kind !== 'house' ? null : s.preview(set); ok = !why; bad = !!why
         m = why ?? (join && join.lots.length > B.length ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : msg('t.moveOk')); g = { k: 'set', set, ok, join }; if (ok) this.plan = () => s.relocate(to)
       } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = this.sim.geo.inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !this.sim.geo.fix[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (this.sim.geo.inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? s.noPath(idx(...a!), idx(...h)) : a ? (n ? msg('t.roadN', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => s.addRoad(p) }
-      else { const a = this.drag ?? this.anchor ?? h, [L, R] = this.inRect(a, h); g = { k: 'rect', x0: a[0], y0: a[1], x1: h[0], y1: h[1] }; ok = L.length + R.length > 0; m = ok ? msg(R.length ? (L.length ? 't.delBR' : 't.delB') : 't.delR', { b: R.length, r: L.length }) : msg('e.delNone'); if (ok) this.plan = () => { let e: Msg | null = null; for (const id of R) e = s.remove(id) ?? e; s.delRoad(L); return e } }
-    } else if (tool) { const e = tool.k === 'bld' ? s.short(tool.kind) : null; bad = !!e; m = e ?? (tool.k === 'road' ? msg('t.roadHow') : tool.k === 'del' ? msg('t.delHow') : tool.k === 'move' ? msg('t.moveHow') : msg(`n.${tool.kind}`)) }
+      else { const a = this.drag ?? this.anchor ?? h, [L, R, D] = this.inRect(a, h); g = { k: 'rect', x0: a[0], y0: a[1], x1: h[0], y1: h[1] }; ok = L.length + R.length + D.length > 0; m = ok && !L.length && !R.length ? msg('t.delD', { n: D.length }) : ok ? msg(R.length ? (L.length ? 't.delBR' : 't.delB') : 't.delR', { b: R.length, r: L.length }) : msg('e.delNone'); if (ok) this.plan = () => { let e: Msg | null = null; for (const id of R) e = s.remove(id) ?? e; s.delRoad(L); s.delDecor(D); return e } }
+    } else if (tool) { const e = tool.k === 'bld' ? s.short(tool.kind) : null; bad = !!e; m = e ?? (tool.k === 'road' ? msg('t.roadHow') : tool.k === 'del' ? msg('t.delHow') : tool.k === 'move' ? msg('t.moveHow') : tool.k === 'deco' ? msg('t.decor', { d: `@dc.${tool.d}` }) : msg(`n.${tool.kind}`)) }
     this.scene.ghost(g); const p = m ? { m, ok, bad } : null; if (JSON.stringify(p) !== JSON.stringify(ui.getState().pending)) ui.setState({ pending: p })
   }
   private shade(kind: Kind, x: number, y: number): Shade { return { id: -1, kind, x, y, n: DEFS[kind].size, floors: [kind], rot: this.sim.turns(kind) ? this.rot : 0, solo: false, v: (x * 7 + y * 3) & 3 } }
@@ -206,7 +213,7 @@ export class Game {
     return near.size ? msg('t.near', { b: `@${[...near].join('+')}` }) : road ? msg('t.byRoad') : msg('t.build', { b: `@b.${k}` })
   }
   private edge(x: number, y: number, n: number) { const L: number[] = []; for (let k = 0; k < n; k++) for (const [a, b] of [[x + k, y - 1], [x + n, y + k], [x + k, y + n], [x - 1, y + k]] as const) if (this.sim.geo.inside(a, b)) L.push(idx(a, b)); return L }
-  private inRect(a: P2, b: P2): [number[], number[]] { const L: number[] = [], R = new Set<number>(), s = this.sim; for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) { if (!this.sim.geo.inside(x, y)) continue; const i = idx(x, y); if (s.road[i]) L.push(i); if (s.occ[i]! > 1) R.add(s.occ[i]!) } return [L, [...R]] }
+  private inRect(a: P2, b: P2): [number[], number[], number[]] { const L: number[] = [], D: number[] = [], R = new Set<number>(), s = this.sim; for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) { if (!this.sim.geo.inside(x, y)) continue; const i = idx(x, y); if (s.road[i]) L.push(i); if (s.decor.has(i)) D.push(i); if (s.occ[i]! > 1) R.add(s.occ[i]!) } return [L, [...R], D] }
   commit() {
     const p = this.plan, t = ui.getState().tool, h = this.hover
     if (!p) { if (t?.k === 'bld' && h) { const n = DEFS[t.kind].size, x = h[0] - ((n - 1) >> 1), y = h[1] - ((n - 1) >> 1), e = this.sim.canPlace(t.kind, x, y); if (e) { this.fail(e); this.scene.flash(x, y, n, 0xc6492f) } } else { const q = ui.getState().pending; if (q?.bad) this.fail(q.m); else if (t?.k === 'road' && q) toast(q.m); else if (t?.k === 'del' && h) this.scene.flash(h[0], h[1], 1, 0xfff9ea) } return }
@@ -250,11 +257,11 @@ export class Game {
     addEventListener('keydown', (e) => {
       const s = ui.getState(); if (e.target instanceof HTMLInputElement) return; const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) this.redo(); else this.undo(); return } if (e.ctrlKey || e.metaKey || e.altKey) return
       if (k === 'f3') { e.preventDefault(); this.scene.perf.toggle(); ui.setState({ debug: this.scene.perf.on }); return }
-      if (s.intro || s.finale || s.menu || s.gate || s.story || s.book) { if (k === 'escape') ui.setState({ menu: false, finale: false, story: false, book: false }); return }
+      if (s.intro || s.finale || s.menu || s.gate || s.story || s.book || s.aims) { if (k === 'escape' || (k === 'e' && s.aims)) ui.setState({ menu: false, finale: false, story: false, book: false, aims: false }); return }
       if (s.atlas) { if (k === 'escape' || k === 'o') this.atlas(false); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
       if (k === 'escape') { this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
-      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'j') this.flow(!s.flow); else if (k === 'k' && this.sim.folk.open) this.folk(!s.folk); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
+      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'e') this.aims(true); else if (k === 'j') this.flow(!s.flow); else if (k === 'k' && this.sim.folk.open) this.folk(!s.folk); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })
   }

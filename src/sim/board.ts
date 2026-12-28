@@ -62,7 +62,7 @@ export class Board {
   /** 今天過了幾秒 */
   get hour() { return (this.clock / TPS) % DAY }
   /** 委託板開了沒 */
-  get open() { return this.s.geo.home && this.s.tier >= 2 && this.s.order >= LEARN }
+  get open() { return this.s.geo.home && !this.s.free && this.s.tier >= 2 && this.s.order >= LEARN }
   /** 事件正在收貨 */
   get buying() { const e = this.event; return !!e && e.soon <= 0 && (e.t === 'fest' || e.t === 'night') }
   /** 主線以外還有單子在收貨 */
@@ -94,6 +94,8 @@ export class Board {
   note(k: string) { this.log[k] ??= { at: this.s.tick, day: this.now() } }
   /** 換一張，或不做了；交過的還回去 */
   drop() { const q = this.side; if (!q) return; if (q.mark) { this.marks[q.mark] = q.got; this.markRest = S(MARK_REST) } else if (q.on) this.back(q.item, q.got); this.side = null; this.rest = S(SKIP); this.settle('side') }
+  /** 開沙盒：手上的單子先收起來，交過的還回去，地標的進度留著 */
+  hush() { this.drop(); const e = this.event; if (e) { if (e.t === 'night') this.back(e.item, e.got); if (e.t === 'break') this.s.crack(-1); this.event = null; this.wait = S(GAP) } this.focus = 'main'; this.v++ }
   prefer(k: Focus) { this.focus = k === 'side' && !this.side?.on ? 'main' : k === 'event' && !this.buying ? 'main' : k; this.v++ }
   /** 和商人換一次，玩家自己選要什麼 */
   trade(g: Gift): Msg | null {

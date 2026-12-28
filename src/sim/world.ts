@@ -5,9 +5,12 @@ import SITES_XY from '../data/sites.json'
 import { msg, type Key, type Msg } from '../i18n'
 import { ITEMS, PORTS, PORT_UP, TPS, USE_IDS, isPort, type Item, type Kind, type Port, type Use } from './data'
 import { Geo, type Bio } from './geo'
+import { earned, finished, type Feat, type FeatId } from './goal'
 import { MAXT, TIERS, WIDE, HELP } from './hall'
 import { OPEN_MT, OPEN_WILD } from './orders'
+import { AID, WONDER } from './wonder'
 import { Sim, bag, type Bag, type Bld, type Save } from './sim'
+export { AID, WONDER }
 
 // ---------- 資料 ----------
 export type CityId = 'home' | 'ridge' | 'dune' | 'delta' | 'frost' | 'isle'
@@ -33,11 +36,6 @@ export const GROW = 0.25
 export const SETTLE = { ingot: 36, tube: 30 } as const
 /** 每座港站最多幾條航線；目的地堆了幾趟的量就先不送；裝不滿時最多等幾秒 */
 export const SLOTS = 2, STACK = 2, WAIT = 40
-/** 世界工程每一期的材料，以及要有幾座別的城市各送來 AID 個以上的貨 */
-export const WONDER: { need: Partial<Bag>; aid: number }[] = [
-  { need: { ingot: 80, tube: 80, food: 40 }, aid: 1 }, { need: { gear: 60, wire: 40, cabin: 10 }, aid: 2 }, { need: { chip: 30, post: 40, bike: 20 }, aid: 2 },
-]
-export const AID = 20
 /** 單程的車船卸完貨後，再過幾步才離開畫面 */
 const LEAVE = 80
 /** 發展階段：第 n 項是從第 n+1 階段升到下一階段的條件。文字在字典的 q.<階段>.<第幾條> */
@@ -67,7 +65,7 @@ export interface Route { id: number; from: CityId; port: number; mode: Port; to:
 /** 運送單。at 到達、end 空車回到出發地；done 是已經卸貨 */
 export interface Ship { id: number; route: number; mode: Port; from: SiteId; to: SiteId; item: Item; n: number; go: number; at: number; end: number; done: boolean; /** 載著建城材料 */ settle?: { ingot: number; tube: number } }
 export interface Deal { i: number; got: number; done: number }
-export type WorldEv = { t: 'tier'; n: number } | { t: 'city'; id: CityId } | { t: 'deal'; id: PartnerId; item: Item; n: number } | { t: 'wonder'; n: number } | { t: 'ship'; ship: Ship; up: boolean }
+export type WorldEv = { t: 'tier'; n: number } | { t: 'city'; id: CityId } | { t: 'deal'; id: PartnerId; item: Item; n: number } | { t: 'wonder'; n: number } | { t: 'ship'; ship: Ship; up: boolean } | { t: 'feat'; id: FeatId }
 export interface SavedWorld { tick: number; cur: CityId; seq: number; routes: Route[]; ships: Ship[]; deals: Record<PartnerId, Deal>; trips: Record<Port, number>; moved: number; links: string[]; out: Bag; in: Bag; built: Bag; aid: Partial<Record<CityId, number>>; cities: { id: CityId; s: Save }[] }
 /** 航線現在的狀況 */
 export type RouteState = 'load' | 'go' | 'back' | 'full' | 'noport' | 'off' | 'done'
@@ -77,6 +75,7 @@ export class World {
   deals: Record<PartnerId, Deal> = { bell: { i: 0, got: 0, done: 0 }, amber: { i: 0, got: 0, done: 0 }, aurora: { i: 0, got: 0, done: 0 } }
   trips: Record<Port, number> = { coach: 0, harbor: 0, rail: 0, air: 0 }; /** 城市之間送到了幾個 */ moved = 0; /** 送達過的城市對 */ links = new Set<string>()
   /** 總帳：賣到國外、從國外換來、用在世界工程的 */ out = bag(); in = bag(); built = bag(); /** 這一期各城市支援了多少 */ aid: Partial<Record<CityId, number>> = {}
+  /** 完成的成就（goal.ts） */ feats: Partial<Record<FeatId, Feat>> = {}
   constructor(home: Sim) { this.cities = [{ id: 'home', sim: home }]; this.rules() }
   static fresh() { return new World(Sim.fresh()) }
   get home(): Sim { return this.cities[0]!.sim }
@@ -103,7 +102,7 @@ export class World {
   // ---------- 每步 ----------
   step() {
     this.tick++; for (const c of this.cities) { c.sim.step(); if (c.id !== this.cur) c.sim.ev = [] }
-    if (this.tick % 20 === 0) this.rules(); if (!this.open) return; if (this.tick % 10 === 0) for (const c of this.cities) this.load(c)
+    if (this.tick % 20 === 0) { this.rules(); this.cheer() } if (!this.open) return; if (this.tick % 10 === 0) for (const c of this.cities) this.load(c)
     let gone = false; for (const s of this.ships) { if (!s.done && this.tick >= s.at) this.arrive(s); if (this.tick >= s.end) gone = true } if (gone) this.ships = this.ships.filter((s) => this.tick < s.end)
   }
   /** 這條航線這一趟要載什麼、載多少；0 是先不送 */
@@ -153,7 +152,7 @@ export class World {
     for (const k of ['ingot', 'tube'] as const) if (L.c.sim.stock[k] < SETTLE[k]) return msg('e.settle', { c: `@v.${L.c.id}`, i: `@i.${k}`, a: L.c.sim.stock[k], b: SETTLE[k] }); return null
   }
   startCity(to: CityId): Msg | null { const e = this.canSettle(to); if (e) return e; const { c, b } = this.launch(to)!, mode = b.kind as Port, t = legs(mode, c.id, to); for (const k of ['ingot', 'tube'] as const) c.sim.stock[k] -= SETTLE[k]; this.ship({ id: this.seq++, route: 0, mode, from: c.id, to, item: 'ingot', n: 0, go: this.tick, at: this.tick + t, end: this.tick + t + LEAVE, done: false, settle: { ...SETTLE } }); return null }
-  private settle(id: CityId, g: { ingot: number; tube: number }) { const q = CITIES[id], s = Sim.fresh(new Geo(q.seed, false, 8, q.bio)); s.order = OPEN_WILD; s.tier = this.home.tier; s.board.clock = this.home.board.clock; s.hall.inv = { ...bag(), ...g }; this.cities.push({ id, sim: s }); this.chill(); this.rules(); this.ev.push({ t: 'city', id }) }
+  private settle(id: CityId, g: { ingot: number; tube: number }) { const q = CITIES[id], s = Sim.fresh(new Geo(q.seed, false, 8, q.bio)); s.order = OPEN_WILD; s.tier = this.home.tier; s.board.clock = this.home.board.clock; s.free = this.home.free; s.hall.inv = { ...bag(), ...g }; this.cities.push({ id, sim: s }); this.chill(); this.rules(); this.ev.push({ t: 'city', id }) }
 
   // ---------- 發展階段、專精、世界工程 ----------
   /** 鎮公所升到下一級要達成的條件；k 是文字的 key。第 9 級之後剩下世界工程 */
@@ -189,15 +188,21 @@ export class World {
   /** 這一期有幾座城市幫過忙 */
   helpers() { return Object.values(this.aid).filter((n) => n >= AID).length }
 
+  /** 新做到的成就。old 是更新前就做到的：補記，不通知 */
+  cheer(old = false) { for (const id of earned(this)) { this.feats[id] = { at: old ? -1 : this.home.tick, day: this.now() }; if (!old) this.ev.push({ t: 'feat', id }) } }
+  /** 今天的日期，測試時可以換掉 */ now = () => Date.now()
+  /** 自由沙盒：通關才能開，隨時能關。所有城市一起 */
+  sandbox(on: boolean): Msg | null { if (on && !finished(this)) return msg('e.sandbox'); for (const c of this.cities) { c.sim.free = on; if (on) c.sim.board.hush(); c.sim.touch() } return null }
+
   // ---------- 存檔 ----------
   /** 起始小鎮照原本的格式存在最外層，其他城市放在 world 裡 */
   save(): Save {
-    const { tick, cur, seq, routes, ships, deals, trips, moved, aid } = this; const o = this.home.save(); if (!this.open) return o
+    const { tick, cur, seq, routes, ships, deals, trips, moved, aid } = this; const o: Save = { ...this.home.save(), feats: { ...this.feats }, ...(this.home.free ? { free: true } : {}) }; if (!this.open) return o
     return { ...o, world: { tick, cur, seq, routes: routes.map((r) => ({ ...r })), ships: ships.map((s) => ({ ...s })), deals: structuredClone(deals), trips: { ...trips }, moved, links: [...this.links], out: { ...this.out }, in: { ...this.in }, built: { ...this.built }, aid: { ...aid }, cities: this.cities.slice(1).map((c) => ({ id: c.id, s: c.sim.save() })) } }
   }
   static load(o: Save): World {
-    const w = new World(Sim.load(o)), q = o.world; if (!q) return w
+    const w = new World(Sim.load(o)), q = o.world; if (o.feats) w.feats = { ...o.feats }; if (!q) { if (!o.feats) w.cheer(true); return w }
     for (const c of q.cities) if (CITIES[c.id]) w.cities.push({ id: c.id, sim: Sim.load(c.s) }); const has = (s: SiteId) => !isCity(s) || !!w.city(s)
-    Object.assign(w, { tick: q.tick, seq: q.seq, moved: q.moved, trips: { ...w.trips, ...q.trips }, deals: { ...w.deals, ...q.deals }, aid: q.aid ?? {}, out: { ...bag(), ...q.out }, in: { ...bag(), ...q.in }, built: { ...bag(), ...q.built }, links: new Set(q.links), routes: q.routes.filter((r) => has(r.from) && has(r.to)), ships: q.ships.filter((s) => MODES[s.mode] && (s.settle || has(s.to))) }); w.cur = w.city(q.cur) ? q.cur : 'home'; w.chill(); w.rules(); w.ev = []; return w
+    Object.assign(w, { tick: q.tick, seq: q.seq, moved: q.moved, trips: { ...w.trips, ...q.trips }, deals: { ...w.deals, ...q.deals }, aid: q.aid ?? {}, out: { ...bag(), ...q.out }, in: { ...bag(), ...q.in }, built: { ...bag(), ...q.built }, links: new Set(q.links), routes: q.routes.filter((r) => has(r.from) && has(r.to)), ships: q.ships.filter((s) => MODES[s.mode] && (s.settle || has(s.to))) }); w.cur = w.city(q.cur) ? q.cur : 'home'; w.chill(); w.rules(); if (o.free && finished(w)) for (const c of w.cities) c.sim.free = true; if (!o.feats) w.cheer(true); w.ev = []; return w
   }
 }
