@@ -278,4 +278,4 @@ for k in('h0','h1','h2','h3'):
             H=FH+.1*gnd; ex=.3; w=int((2*1.4142+.6+ex)*PPU); top=H*.866; h=int((2*.7071+.7+top)*PPU); a=r*PI/2
             shot([put(fine(2,k,gnd),0,0,0,a),put(fine(2,k,gnd,False),0,0,0,a+PI,.998)],nm,w,h,0,top/2)
         T(fineroof(2,k),f'r_{k}r{r}',1.2)
-json.dump(meta,open(OUT+f'meta_bm{ARG}.json','w')); print('merge done',len(meta))
+if meta: json.dump(meta,open(OUT+f'meta_bm{ARG}.json','w')); print('merge done',len(meta))
