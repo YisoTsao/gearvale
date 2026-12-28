@@ -73,6 +73,7 @@ export interface SavedWorld { tick: number; cur: CityId; seq: number; routes: Ro
 export type RouteState = 'load' | 'go' | 'back' | 'full' | 'noport' | 'off' | 'done'
 
 export class World {
+  /** 完工預覽：沒在看的城市先停著，六座滿滿的城市才跑得動；航線照常 */ still = false
   tick = 0; cur: CityId = 'home'; cities: City[]; routes: Route[] = []; ships: Ship[] = []; seq = 1; ev: WorldEv[] = []
   deals: Record<PartnerId, Deal> = { bell: { i: 0, got: 0, done: 0 }, amber: { i: 0, got: 0, done: 0 }, aurora: { i: 0, got: 0, done: 0 } }
   trips: Record<Port, number> = { coach: 0, harbor: 0, rail: 0, air: 0 }; /** 城市之間送到了幾個 */ moved = 0; /** 送達過的城市對 */ links = new Set<string>()
@@ -102,7 +103,7 @@ export class World {
 
   // ---------- 每步 ----------
   step() {
-    this.tick++; for (const c of this.cities) { c.sim.step(); if (c.id !== this.cur) c.sim.ev = [] }
+    this.tick++; for (const c of this.cities) { if (this.still && c.id !== this.cur) continue; c.sim.step(); if (c.id !== this.cur) c.sim.ev = [] }
     if (this.tick % 20 === 0) this.rules(); if (!this.open) return; if (this.tick % 10 === 0) for (const c of this.cities) this.load(c)
     let gone = false; for (const s of this.ships) { if (!s.done && this.tick >= s.at) this.arrive(s); if (this.tick >= s.end) gone = true } if (gone) this.ships = this.ships.filter((s) => this.tick < s.end)
   }

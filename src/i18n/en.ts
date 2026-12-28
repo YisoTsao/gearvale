@@ -2,6 +2,7 @@ import type { Key } from './zh'
 /** English dictionary. Building names are capitalised everywhere. */
 export const en: Record<Key, string> = {
   title: 'Gearvale', lang: 'Language',
+  'fl.town': 'Old town', 'fl.hill': 'Mountain', 'fl.wild': 'New land', 'fl.tower': 'Expo Tower', 'fl.center': 'City centre', 'fl.all': 'Whole map', 'fl.hide': 'Hide menus', 'fl.show': 'Show menus', 'fl.wait': 'Building…', 'fl.spots': 'Places', 'fl.cities': 'Cities',
   'fx.night': 'Night / day',
   'i.ore': 'Iron Ore', 'i.ingot': 'Iron Ingots', 'i.tube': 'Steel Pipes', 'i.gear': 'Gears', 'i.rubber': 'Rubber', 'i.tire': 'Tires', 'i.bike': 'Bicycles', 'i.copper': 'Copper Ore', 'i.wire': 'Copper Wire', 'i.cabin': 'Cable Cars',
   'b.mine': 'Iron Mine', 'b.rubber': 'Rubber Grove', 'b.smelt': 'Smelter', 'b.tube': 'Pipe Mill', 'b.gear': 'Gear Workshop', 'b.tire': 'Tire Workshop', 'b.bike': 'Bicycle Shop', 'b.copper': 'Copper Mine', 'b.wire': 'Wire Mill', 'b.cabin': 'Cable Car Works', 'b.station': 'Cable Station', 'b.house': 'House', 'b.hall': 'Town Hall',
