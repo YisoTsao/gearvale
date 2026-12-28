@@ -5,7 +5,7 @@ import { CH, WX, WY, ckAt, ckx, cky, idx, xOf, yOf } from '../sim/map'
 import { ORDERS, okey } from '../sim/orders'
 import { HILL, WIDE, areaTier } from '../sim/hall'
 import type { Focus, Gift } from '../sim/board'
-import { DEMO, demo } from '../render/fine'
+import { DEMO, FULL, SHOWN, demo } from '../render/fine'
 import type { MarkId } from '../sim/marks'
 import { line } from '../sim/cast'
 import { spin, type Sim, type Bld, type Save, type Spot } from '../sim/sim'
@@ -14,6 +14,7 @@ import { sound } from './audio'
 import { claimWriter, keepBad, readSet, readSetSync, readSlots, writeSave, writeSet, type Settings } from './storage'
 import { reward, say, markUp, toast, ui, type Tab, type Tool } from './store'
 import { World, type CityId, type SiteId, type WorldEv } from '../sim/world'
+import { TEND, TOWER, finish, fullWorld, tend } from '../sim/full'
 import { NAMES, type PolicyId, type Zone } from '../sim/zone'
 
 export const TOOLS: { tool: NonNullable<Tool>; key: string }[] = [{ tool: { k: 'road' }, key: '1' }, ...(['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'house'] as const).map((kind, i) => ({ tool: { k: 'bld' as const, kind }, key: String(i + 2) }))]
@@ -36,11 +37,11 @@ export class Game {
 
   async start(el: HTMLElement) {
     const early = readSetSync(); this.usePrefs(early ?? { ver: 1 }); if (!early) { const late = await readSet(); if (late) this.usePrefs(late) }
-    const mine = DEMO || (await claimWriter(() => void this.takeOver())); if (!mine) ui.setState({ other: 'busy' }); const old = DEMO ? null : await this.restore(); if (old) this.world = old
-    this.scene.lowMotion = ui.getState().lowMotion; this.scene.trade = this.world; this.scene.wonder = this.world.phase; await this.scene.init(el, this.sim, (p) => ui.setState({ load: p })); this.scene.zoneName = (z) => tm(msg('z.label', { n: zoneKey(z), u: `@u.${z.use}` })); this.scene.onFrame = (dt) => this.tick(dt); this.home(); if (DEMO) { demo(this.scene); this.scene.center(9, 9, 1) } this.input(this.scene.app.canvas)
+    const mine = SHOWN || (await claimWriter(() => void this.takeOver())); if (!mine) ui.setState({ other: 'busy' }); const old = SHOWN ? null : await this.restore(); if (old) this.world = old; else if (FULL) this.world = fullWorld()
+    this.scene.lowMotion = ui.getState().lowMotion; this.scene.trade = this.world; this.scene.wonder = this.world.phase; this.scene.clean = FULL; await this.scene.init(el, this.sim, (p) => ui.setState({ load: p })); this.scene.zoneName = (z) => tm(msg('z.label', { n: zoneKey(z), u: `@u.${z.use}` })); this.scene.onFrame = (dt) => this.tick(dt); this.home(); if (DEMO) { demo(this.scene); this.scene.center(9, 9, 1) } this.input(this.scene.app.canvas)
     setInterval(() => void this.save(), 20000); setInterval(() => { if (ui.getState().saveErr) void this.save() }, 5000)
     document.addEventListener('visibilitychange', () => { sound.hold(document.hidden); if (document.hidden) void this.save() }); for (const k of ['pointerdown', 'keydown'] as const) addEventListener(k, () => sound.wake(), true)
-    addEventListener('beforeunload', (e) => { if (ui.getState().saveErr) e.preventDefault() }); ui.setState({ ready: true, intro: !old && !ui.getState().gate && !DEMO })
+    addEventListener('beforeunload', (e) => { if (ui.getState().saveErr) e.preventDefault() }); ui.setState({ ready: true, intro: !old && !ui.getState().gate && !SHOWN })
   }
   // ---------- 設定 ----------
   private usePrefs(p: Settings) { this.prefs = p; const l = p.lang ?? detect(), u = ui.getState(), v = { lang: l, lowMotion: p.low ?? u.lowMotion, quick: p.quick ?? false, music: p.music ?? true, sfx: p.sfx ?? true }; setLang(l); sound.music = v.music; sound.sfx = v.sfx; sound.apply(); this.scene.lowMotion = v.lowMotion; this.scene.quick = v.quick; ui.setState(v) }
@@ -51,6 +52,10 @@ export class Game {
   hill() { this.scene.center(-20, 18, Math.max(this.scene.cam.z, 0.55)) }
   /** 過橋看新大陸 */
   wild() { this.scene.center(WX + 14, 20, Math.min(0.7, Math.max(this.scene.cam.z, 0.5))) }
+  /** 完工預覽：看展覽塔 */
+  tower() { this.scene.center(TOWER.x + 2, TOWER.y + 2, 0.9) }
+  /** 完工預覽：拉到最遠，看整座城市 */
+  whole() { const s = this.scene, x = this.sim.geo.home ? 150 : 136; s.center(x, 4, s.minZ) }
   // ---------- 分區 ----------
   /** 分區圖：每一區的範圍和名字 */
   zoneMap(on = !ui.getState().zmap) { this.sim.zones(true); this.select(0); ui.setState({ zmap: on }); this.scene.zoneMap = on; if (on) this.setTool(null) }
@@ -61,7 +66,7 @@ export class Game {
   pickLand(k: number) { this.select(0); ui.setState({ land: k + 1 }); this.scene.lot(k) }
   openLand() { const k = ui.getState().land - 1; if (k < 0) return; if (this.act(this.sim.openLand(k), msg('t.opened'))) { sound.play('order'); this.select(0); this.scene.flash(WX + ckx(k) * CH, WY + cky(k) * CH, CH, 0xfff2c8); void this.save() } }
   private tick(dt: number) {
-    const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.world.step() } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush(); this.follow(dt)
+    const v = ui.getState(); this.acc += dt * (v.intro || v.gate ? 0 : v.speed); let n = 0; const t0 = performance.now(); while (this.acc >= 50 && n++ < 16) { this.acc -= 50; this.world.step(); if (FULL && this.world.tick % TEND === 0) tend(this.world) } if (n) this.scene.perf.sim = (performance.now() - t0) / n; if (n >= 16) this.acc = 0; this.flush(); this.follow(dt)
     if ((this.uiAt += dt) > 200) { this.uiAt = 0; this.bump() }
     const K = this.keys; if (K.size) { this.scene.stay(); const q = dt * 1.1; this.scene.pan((K.has('a') || K.has('arrowleft') ? q : 0) - (K.has('d') || K.has('arrowright') ? q : 0), (K.has('w') || K.has('arrowup') ? q : 0) - (K.has('s') || K.has('arrowdown') ? q : 0)) }
   }
@@ -95,7 +100,7 @@ export class Game {
   /** 打開世界地圖。port 是正要從哪個港站開航線 */
   atlas(on = !ui.getState().atlas, port = 0) { if (on && !this.world.open) return; this.setTool(null); this.select(0); if (on && ui.getState().zmap) this.zoneMap(false); ui.setState({ atlas: on, site: port ? '' : this.world.cur, port: port ? `${this.world.cur}:${port}` : '' }) }
   /** 到另一座城市；原本那座會繼續運作 */
-  visit(id: CityId) { ui.setState({ atlas: false }); if (id === this.world.cur) return; this.world.view(id); this.enter(); sound.play('tick'); void this.save() }
+  visit(id: CityId) { ui.setState({ atlas: false }); if (id === this.world.cur) return; const c = FULL && this.world.city(id); if (c) { finish(c.sim); this.world.rules() } this.world.view(id); this.enter(); sound.play('tick'); void this.save() }
   settle(id: CityId) { if (this.act(this.world.startCity(id), msg('r.sent'))) { sound.play('order'); void this.save() } }
   route(from: CityId, port: number, to: SiteId, item: Item) { if (this.act(this.world.addRoute(from, port, to, item), msg('r.opened'))) { sound.play('build'); ui.setState({ port: '' }) } }
   unroute(id: number) { this.world.delRoute(id); say('r.closed'); sound.play('del'); this.bump() }
@@ -114,16 +119,16 @@ export class Game {
   private async takeOver() { try { const L = await readSlots(); ui.setState({ other: !L[0] || L[0].slot.at <= ui.getState().savedAt ? '' : 'newer' }) } catch { ui.setState({ other: '' }) } }
   save(force = false): Promise<boolean> { const run = () => this.write(force); return (this.busy = (this.busy ?? Promise.resolve(true)).then(run, run)) }
   private async write(force: boolean): Promise<boolean> {
-    const u = ui.getState(); if (DEMO || u.other || u.gate || (!force && (!u.ready || u.intro))) return false
+    const u = ui.getState(); if (SHOWN || u.other || u.gate || (!force && (!u.ready || u.intro))) return false
     try {
       if (this.hold) { const L = await readSlots(); if (L.length) { ui.setState({ gate: 'found' }); return false } this.hold = false }
       const at = await writeSave(JSON.stringify({ ...this.world.save(), set: { ...this.prefs } })); if (ui.getState().saveErr) say('s.back'); ui.setState({ savedAt: at, saveErr: false }); return true
     } catch { if (!ui.getState().saveErr) sound.play('err'); ui.setState({ saveErr: true }); return false }
   }
-  async reset() { this.swap(World.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null, talk: null }); await this.save(true) }
+  async reset() { if (FULL) { location.reload(); return } this.swap(World.fresh()); this.scene.dayT = 0; ui.setState({ intro: true, finale: false, reward: null, talk: null }); await this.save(true) }
 
   // ---------- 工具 ----------
-  setTool(t: Tool) { const no = t?.k === 'bld' && this.sim.lock(t.kind); if (no) { this.fail(no); if (!ui.getState().tool) return; t = null } this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) { this.select(0); this.talk(null) } if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
+  setTool(t: Tool) { if (FULL && t && t.k !== 'move') return; const no = t?.k === 'bld' && this.sim.lock(t.kind); if (no) { this.fail(no); if (!ui.getState().tool) return; t = null } this.fresh = []; this.rot = 0; this.anchor = this.drag = null; this.plan = null; ui.setState({ tool: t, pending: null }); if (t) { this.select(0); this.talk(null) } if (t?.k === 'bld') { const e = this.sim.short(t.kind); if (e) this.fail(e) } this.hover = ui.getState().touch && this.drops(t) ? this.scene.tileAt(this.scene.w / 2, this.scene.h * 0.42) : null; this.refresh() }
   select(id: number) { const b = this.sim.blds.get(id); ui.setState({ sel: b ? id : 0, fuse: -1, land: 0, zone: 0 }); this.scene.zoneSel = 0; this.scene.ghost(null); this.scene.lot(-1); this.scene.select(b ? id : 0) }
   fail(e: Msg) { toast(e, true); sound.play('err') }
   private act(e: Msg | null, ok?: Msg) { if (e) this.fail(e); else if (ok) toast(ok); this.bump(); this.refresh(); return !e }

@@ -429,7 +429,7 @@ export class Scene {
   zoneTile(x: number, y: number): Zone | undefined { return this.geo.inside(x, y) ? this.zoneCells(this.sim.byChunk().get(ckAt(x, y)) ?? []).get(idx(x, y)) : undefined }
   /** 範圍色塊和名牌。分區圖打開、選到分區，或縮到遠景時才畫 */
   private zoning() { this.bubL.visible = !this.zoneMap;
-    const s = this.sim, on = this.zoneMap || this.far, key = on || this.zoneSel ? `${s.zoneV},${s.topo},${on},${this.zoneSel},${this.zoneTag}` : ''; if (key !== this.zoneAt) {
+    const s = this.sim, on = this.zoneMap || (this.far && !this.clean), key = on || this.zoneSel ? `${s.zoneV},${s.topo},${on},${this.zoneSel},${this.zoneTag}` : ''; if (key !== this.zoneAt) {
       this.zoneAt = key; this.zoneL.removeChildren().forEach((q) => q.destroy({ children: true })); this.tags = []; if (!key) return
       for (const z of s.zones()) {
         if (!on && z.id !== this.zoneSel) continue; const B = z.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), C = this.zoneCells(B), color = USES[z.use].color, g = new Graphics(), hot = z.id === this.zoneSel; let mx = 0, my = 0
@@ -482,9 +482,10 @@ export class Scene {
     const e = this.sim.board.event, soon = !!e && e.soon > 0, k = e?.t === 'break' ? `${e.cell},${soon}` : e?.t === 'trader' && !soon ? 'trader' : ''; if (k === this.signK) return; this.signK = k; this.sign?.destroy({ children: true }); this.sign = null; if (!e || !k) return
     const man = k === 'trader'; this.signAt = man ? [TRADER[0], TRADER[1]] : [xOf(e.cell) + 0.5, yOf(e.cell) + 0.5]; const col = man ? 0x2f7d6b : soon ? 0x9a5d08 : 0xc6492f, x = new Text({ text: tr(man ? 'd.trader' : soon ? 'd.loose' : 'd.broken'), style: { fontFamily: 'PF, sans-serif', fontWeight: '800', fontSize: 14, fill: 0xffffff } }), w = x.width + 24, p = new Graphics(); p.moveTo(-7, -9).lineTo(0, 0).lineTo(7, -9).fill(col).roundRect(-w / 2, -37, w, 29, 10).fill(col).stroke({ width: 2, color: 0xfff9ea }); x.anchor.set(0.5); x.position.set(0, -22.5); this.sign = new Container(); this.sign.addChild(p, x); this.bubL.addChild(this.sign)
   }
+  /** 完工預覽：不畫缺料、堆滿這些提示，拉遠時也不貼分區名牌 */ clean = false
   /** 居民面板開著：缺東西的民宅頭上標出來 */ homes = false
   private bubbles() {
-    this.warn(); const s = this.sim, cut = new Map(s.issues().map((q) => [q.b, q])); if (s.big && this.cam.z > 0.5) { let n = 40; for (const id of this.bv.keys()) { const b = s.blds.get(id); if (!b || dock(b) || b.kind === 'hall') continue; const q = s.trouble(b); if (q) cut.set(id, q); if (!n--) break } } const g = this.hintG.clear(); this.hintN.clear(); let shown = 0
+    if (this.clean) return; this.warn(); const s = this.sim, cut = new Map(s.issues().map((q) => [q.b, q])); if (s.big && this.cam.z > 0.5) { let n = 40; for (const id of this.bv.keys()) { const b = s.blds.get(id); if (!b || dock(b) || b.kind === 'hall') continue; const q = s.trouble(b); if (q) cut.set(id, q); if (!n--) break } } const g = this.hintG.clear(); this.hintN.clear(); let shown = 0
     // 建議鋪的格子：前幾個委託一直顯示，之後選到那棟才顯示
     for (const q of cut.values()) if (q.path.length && (s.order < 4 || q.b === this.sel || q.at === this.sel || q.to === this.sel) && shown++ < 3) for (const i of q.path) this.tile(g, i, 0xf0ae3c, this.hintN)
     for (const [id, v] of this.bv) {

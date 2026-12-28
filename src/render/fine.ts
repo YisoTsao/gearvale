@@ -8,6 +8,8 @@ import type { Scene } from './scene'
  *  圖由 tools/art/fine_*.py 和 tools/pack_fine.py 產生 */
 const Q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
 /** 擺好的示範小鎮，不讀也不寫存檔 */ export const DEMO = Q.get('fine') === 'demo'
+/** 完工預覽（src/sim/full.ts），一樣不碰存檔。單獨放出預覽版時用 VITE_FULL=1 建置 */ export const FULL = Q.has('full') || import.meta.env?.VITE_FULL === '1'
+/** 不讀也不寫存檔 */ export const SHOWN = DEMO || FULL
 type Frame = [number, number, number, number, number, number, number, number]
 interface Pack { size: [number, number][]; frames: Record<string, Frame> }
 const P = data as unknown as { pages: number; lights: number; frames: Record<string, Frame>; glow: Record<string, Frame>; packs: Record<string, Pack> }

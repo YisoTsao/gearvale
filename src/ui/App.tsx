@@ -16,7 +16,8 @@ import { NEAR } from '../sim/flow'
 import { Goals, Hall, HallUp, Ready } from './Hall'
 import { HOUSE_INGOTS, game, tabTools, toolsNow, zoneKey } from './game'
 import { SHARE, policiesOf, policyOf } from '../sim/zone'
-import { DEMO } from '../render/fine'
+import { DEMO, FULL } from '../render/fine'
+import { Tour } from './Tour'
 import { say, ui, type Tab, type Tool } from './store'
 
 const bn = (k: string) => t(`b.${k}` as Key)
@@ -206,11 +207,11 @@ export function App() {
   const el = useRef<HTMLDivElement>(null), s = ui(), once = useRef(false); useEffect(() => { if (once.current) return; once.current = true; game.start(el.current!).catch((e) => ui.setState({ fatal: String(e?.message ?? e) })) }, [])
   return <><div ref={el} className="stage" />
     {!s.ready && <div className="boot"><img className="hero" src="./a/c_hero.webp" alt="" draggable={false} /><h1>{t('title')}</h1><p>{s.fatal || t('u.boot')}</p>{!s.fatal && <i className="bar"><i style={{ width: `${s.load * 100}%` }} /></i>}</div>}
-    {s.ready && !s.intro && <div className={`hud ${s.touch ? 'touch' : ''}`}>
-      <div className="tl"><CityTag /><div className="line1"><Top /><Heart /><AimBar /></div><div className="jobs"><Order /><Board /></div><Ready /></div>
+    {FULL && s.ready && !s.atlas && <Tour />}{s.ready && !s.intro && !s.bare && <div className={`hud ${s.touch ? 'touch' : ''}`}>
+      <div className="tl"><CityTag />{!FULL && <><div className="line1"><Top /><Heart /><AimBar /></div><div className="jobs"><Order /><Board /></div><Ready /></>}</div>
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
         <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.hill && game.sim.geo.home && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.hill && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.world.open && <button className="p sq go2 map" onClick={() => game.atlas()} aria-label={t('r.map')} title={t('r.map')}><I n="globe" /></button>}{game.sim.wide && game.sim.geo.home && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
-      {DEMO && <Dusk />}<Inspector /><Land /><Zones /><Flow /><Folk /><div className="bot"><Acts /><Dock /></div></div>}
+      {DEMO && <Dusk />}<Inspector /><Land /><Zones /><Flow />{!FULL && <Folk />}<div className="bot">{!FULL && <><Acts /><Dock /></>}</div></div>}
     {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{!s.finale && !s.stage && s.reward === null && <MarkUp />}{s.debug && <Debug />}
     {s.ready && !s.intro && <Talk />}<Menu /><Story /><Book /><Aims />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }
