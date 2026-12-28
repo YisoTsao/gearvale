@@ -1,5 +1,5 @@
 """地面底圖：可建造平地、礦地、沃土、河流、沙灘、瀑布斷崖與外圍山林。
-用法 town_ground.py 輸出 w h samples [res] [--quad[=uv]] [--crop=x0,y0,x1,y1] [--field] [--mask]
+用法 town_ground.py 輸出 w h samples [res] [--quad[=uv]] [--crop=x0,y0,x1,y1] [--field] [--mask] [--mark=地標,狀態+…]
 水面不畫在圖裡：河和潟湖的位置是透明的（樹和橋的影子留著），遊戲用著色器畫會動的水。
 --field 算水面資料（離岸距離、沙灘、流向）存成 public/a/water.webp 和 src/data/water.json；--mask 算瀑布被樹和石頭擋住的範圍"""
 import sys,time,json,os; from world import *; import bld,nature as NT
@@ -168,6 +168,12 @@ if '--mask' in OPT: # 瀑布白、其他全黑
     for o in bpy.data.objects:
         if o.name.startswith('wat'): o.hide_render=True
     sc.view_settings.view_transform='Raw'; sc.cycles.max_bounces=0; sc.cycles.use_denoising=False; sc.cycles.use_adaptive_sampling=False; sc.render.film_transparent=False; sc.world.node_tree.nodes['Background'].inputs[1].default_value=0; crop(*json.load(open(ROOT+'src/data/water.json'))['mask']); render(out)
+elif '--mark' in OPT: # 地標：--mark=mill,0+mill,1+… 每一種算一張小圖，範圍寫進 json
+    import marks
+    J={}
+    for q in OPT['--mark'].split('+'):
+        k,on=q.split(','); [bpy.data.objects.remove(o) for o in list(bpy.data.objects) if o.type=='MESH' and o.data.name.startswith('mk')]; marks.build(k,int(on),hz); J[k]=marks.rect(k,hz); crop(*J[k]); render(out.replace('.png',f'_{k}{on}.png')); print('MARK',q,J[k],flush=True)
+    json.dump(J,open(out.replace('.png','.json'),'w'))
 elif '--crop' in OPT: crop(*map(float,OPT['--crop'].split(','))); render(out)
 elif '--quad' in OPT: # 大圖分四塊算，省記憶體；--quad=01 只算一塊
     e=.006

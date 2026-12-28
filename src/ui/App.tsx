@@ -8,6 +8,7 @@ import { LEARN, dock, type Bld } from '../sim/sim'
 import { capTier, floorFee, tierOf } from '../sim/hall'
 import { Atlas, CityTag, Port, Tower } from './Atlas'
 import { Board } from './Board'
+import { Book, MarkUp } from './Book'
 import { Flow, Stuck } from './Flow'
 import { NEAR } from '../sim/flow'
 import { Goals, Hall, HallUp, Ready } from './Hall'
@@ -156,6 +157,7 @@ function Menu() {
     <label className="chk"><input type="checkbox" checked={low} onChange={(e) => game.setPref({ low: e.target.checked })} />{t('m.low')}</label>
     <label className="chk"><input type="checkbox" checked={quick} onChange={(e) => game.setPref({ quick: e.target.checked })} />{t('m.quick')}</label>
     <p className="keys">{t(touch ? 'm.touch' : 'm.keys')}</p>
+    <button className="big" onClick={() => ui.setState({ menu: false, book: true })}>{t('m.book')}<small>{t('m.bookNote')}</small></button>
     <button className="big" onClick={() => ui.setState({ menu: false, story: true })}>{t('m.story')}<small>{t('m.storyNote')}</small></button>
     <button className={`big ${sure ? 'bad' : ''}`} onClick={() => { if (sure) { ui.setState({ menu: false }); void game.reset() } else setSure(true) }}>{t(sure ? 'm.sure' : 'm.reset')}<small>{t(sure ? 'm.sureNote' : 'm.resetNote')}</small></button></div></div>
 }
@@ -205,6 +207,6 @@ export function App() {
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
         <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.hill && game.sim.geo.home && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.hill && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.world.open && <button className="p sq go2 map" onClick={() => game.atlas()} aria-label={t('r.map')} title={t('r.map')}><I n="globe" /></button>}{game.sim.wide && game.sim.geo.home && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
       {DEMO && <Dusk />}<Inspector /><Land /><Zones /><Flow /><div className="bot"><Acts /><Dock /></div></div>}
-    {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{s.debug && <Debug />}
-    {s.ready && !s.intro && <Talk />}<Menu /><Story />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
+    {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{!s.finale && !s.stage && s.reward === null && <MarkUp />}{s.debug && <Debug />}
+    {s.ready && !s.intro && <Talk />}<Menu /><Story /><Book />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }
