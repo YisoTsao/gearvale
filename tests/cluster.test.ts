@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import atlas from '../src/data/atlas.json'
+import fine from '../src/data/fine.json'
 import { Clusters, detect, doors, type Lot, type XY } from '../src/sim/cluster'
 import { ITEMS } from '../src/sim/data'
 import { AREA, idx, inHome as inside, xOf, yOf } from '../src/sim/map'
@@ -94,7 +95,7 @@ describe('存檔', () => {
 })
 
 describe('畫面', () => {
-  const has = new Set(Object.keys(atlas.frames)), check = (s: Sim) => { let n = 0; for (const b of s.blds.values()) if (b.kind === 'house') { const g = s.group(b.id), lots = g?.ids.map((i) => s.blds.get(i)!) ?? [], m = g ? merged(b, g, lots, s.doors(lots)) : alone(b); for (const p of m.parts) { expect(has.has(p.n), p.n).toBe(true); n++ } } return n }
+  const has = new Set(Object.keys({ ...atlas.frames, ...fine.frames })), check = (s: Sim) => { let n = 0; for (const b of s.blds.values()) if (b.kind === 'house') { const g = s.group(b.id), lots = g?.ids.map((i) => s.blds.get(i)!) ?? [], m = g ? merged(b, g, lots, s.doors(lots)) : alone(b); for (const p of m.parts) { expect(has.has(p.n), p.n).toBe(true); n++ } } return n }
   it('每一種排列、方向、樓層要用的圖都存在', () => {
     const P: XY[][] = [[[0, 0]], [[0, 0], [1, 0]], [[0, 0], [1, 0], [2, 0]], L3, [[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1]], Array.from({ length: 9 }, (_, i): XY => [i % 3, Math.floor(i / 3)])]
     for (const L of P) { let M = L; for (let r = 0; r < 4; r++) { for (const f of [1, 2, 3]) { const s = rich(), mx = Math.min(...M.map((c) => c[0])), my = Math.min(...M.map((c) => c[1])), B = homes(s, M.map(([x, y]) => [x - mx, y - my])); for (const b of B) { b.rot = r; for (let k = 1; k < f; k++) s.addFloor(b.id, 'house') } expect(check(s)).toBeGreaterThan(0) } M = turn(M) } }
@@ -120,7 +121,7 @@ describe('顏色、整棟操作', () => {
     expect(s.rotateAll(a!.id)).toBeNull(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); expect(s.removeAll(a!.id)).toBeNull(); expect(s.blds.has(a!.id) || s.blds.has(c!.id)).toBe(false); s.undo(); expect(shape(s, a!.id)).toEqual(['corner', 'corner', 1, 3]); sound(s)
   })
   it('不能拆光所有民宅：整棟都留著', () => { const s = Sim.fresh(); s.tier = 3; for (const b of [...s.blds.values()]) if (b.kind === 'house' && b.x === 12) s.remove(b.id); const [a, b] = [...s.blds.values()].filter((q) => q.kind === 'house'); s.stock.ingot = 99; const [p] = homes(s, [[0, 0], [1, 0]]); s.remove(a!.id); s.remove(b!.id); expect(s.removeAll(p!.id)!.k).toBe('e.lastHouse'); expect(shape(s, p!.id)![0]).toBe('pair'); sound(s) })
-  it('每一種屋頂都有染色層', () => { const F = atlas.frames as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_(?!works).*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
+  it('每一種屋頂都有染色層', () => { const F = { ...atlas.frames, ...fine.frames } as Record<string, unknown>, L = Object.keys(F).filter((n) => /^(pair|row|corner|square)\d_\d\dr$|^o_(?!works).*d$/.test(n)); expect(L.length).toBeGreaterThan(20); for (const n of L) expect(F[`${n}~`], n).toBeTruthy() })
 })
 
 describe('派人搭纜車', () => {

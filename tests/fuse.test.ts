@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import atlas from '../src/data/atlas.json'
+import fine from '../src/data/fine.json'
 import { DEFS, ITEMS, type Kind } from '../src/sim/data'
 import { FUSES, FUSIBLE, fuseOf } from '../src/sim/fuse'
 import { idx } from '../src/sim/map'
@@ -44,5 +45,5 @@ describe('融合後的生產', () => {
 describe('存檔與畫面', () => {
   it('讀回來工廠相同，壞掉的紀錄會略過', () => { const { s, m, f, g } = works(); s.fuse('machine', [m.id, f.id, g.id]); run(s, 40); const o = reload(s); expect(o.plants.map((q) => [q.shape, q.ids])).toEqual([['machine', [m.id, f.id, g.id]]]); expect(goods(o)).toEqual(goods(s)); const j = JSON.parse(JSON.stringify(s.save())) as Save; j.fuses = [{ r: 'nope', ids: [m.id] }, { r: 'twin', ids: [m.id, 9999] }]; expect(Sim.load(j).plants.length).toBe(0) })
   it('第 4 版存檔會自動轉換', () => { const j = rich().save(); j.ver = 4; delete j.fuses; expect(migrate(j)).toMatchObject({ ver: VER, fuses: [] }) })
-  it('每一種工廠、樓層要用的圖都存在', () => { const { s, m, f, g } = works(), F = atlas.frames as Record<string, unknown>; s.fuse('machine', [m.id, f.id, g.id]); s.addFloor(f.id, 'smelt'); const c = s.group(m.id)!, L = [m, f, g]; for (const b of L) for (const p of merged(b, c, L, s.doors(L)).parts) expect(F[p.n], p.n).toBeTruthy(); for (const k of FUSIBLE) expect(F[`jm_${k}`], k).toBeTruthy(); expect(idx(0, 0)).toBeGreaterThan(0) })
+  it('每一種工廠、樓層要用的圖都存在', () => { const { s, m, f, g } = works(), F = { ...atlas.frames, ...fine.frames } as Record<string, unknown>; s.fuse('machine', [m.id, f.id, g.id]); s.addFloor(f.id, 'smelt'); const c = s.group(m.id)!, L = [m, f, g]; for (const b of L) for (const p of merged(b, c, L, s.doors(L)).parts) expect(F[p.n], p.n).toBeTruthy(); for (const k of FUSIBLE) expect(F[`jm_${k}`], k).toBeTruthy(); expect(idx(0, 0)).toBeGreaterThan(0) })
 })

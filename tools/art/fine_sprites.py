@@ -1,4 +1,5 @@
-"""精緻版建築樣本：民宅（紅、藍）、齒輪坊、熔鐵坊。每張圖另外算一張夜間的燈光圖（名稱^）。
+"""精緻版建築：四種民宅（含轉向）、齒輪坊、熔鐵坊；共用的材質和零件也在這裡。每張圖另外算一張夜間的燈光圖（名稱^）。
+其他工坊在 fine_works.py，融合後的住宅和工廠在 fine_merge.py。
 用法 fine_sprites.py all [名稱開頭，可用逗號分開]，輸出到 art-raw/fine，再跑 tools/pack_fine.py。
 
 和 town_sprites.py 的差別：窗戶真的往牆裡凹、屋瓦一片一片鋪、牆面和木頭有材質紋理、縫隙會積灰、屋簷會在牆上投影。
@@ -7,8 +8,8 @@ import sys,os
 ARG=sys.argv[2] if len(sys.argv)>2 else ''; sys.argv=[sys.argv[0],'x','']
 from town_sprites import *
 import town_sprites as TS
-base_loc=TS.base; S_=float(os.environ.get('FINE',1.5)); PP=PPU*S_; OUT=os.path.normpath(H+'/../../art-raw/fine')+'/'; os.makedirs(OUT,exist_ok=True); go.hide_render=True; FM={}
-TS.B.prism=TS._prism; EMIT=[] # (材質節點, 白天強度, 晚上強度)
+base_loc=TS.base; S_=float(os.environ.get('FINE',1.5)); PP=PPU*S_; DRAFT=os.environ.get('DRAFT'); OUT=os.path.normpath(H+'/../../art-raw/fine'+('-draft' if DRAFT else ''))+'/'; os.makedirs(OUT,exist_ok=True); go.hide_render=True; FM={} # DRAFT=1：打草稿，只拍白天、另外放
+TS.B.prism=TS._prism; VIS=[3,0]; EMIT=[] # (材質節點, 白天強度, 晚上強度)
 # ---------- 材質 ----------
 def FMat(name,cols,rough=.7,bump=.0,scale=14,dirt=.55,vary=.12,tex=None,metal=0,coat=0,low=0):
     """cols：一到三個顏色，每一片各自隨機挑；dirt：縫隙的髒汙；low：牆腳受潮的深淺"""
@@ -38,6 +39,7 @@ def FMat(name,cols,rough=.7,bump=.0,scale=14,dirt=.55,vary=.12,tex=None,metal=0,
 def Glow(name,col,day,night,base=None,rough=.12,grad=None):
     m=bpy.data.materials.new(name); m.use_nodes=True; nt=m.node_tree; b=next(n for n in nt.nodes if n.type=='BSDF_PRINCIPLED'); b.inputs['Base Color'].default_value=srgb(base or col); b.inputs['Roughness'].default_value=rough; b.inputs['Coat Weight'].default_value=.5; b.inputs['Emission Color'].default_value=srgb(col); b.inputs['Emission Strength'].default_value=day; EMIT.append((b,day,night)); MATS[name]=m
 FMat('pA',['#FBF0DA'],.85,.35,22,.6,.05,low=.7); FMat('pB',['#DCE8EE'],.85,.35,22,.55,.05,low=.6); FMat('pY',['#F4D796'],.85,.35,22,.6,.06,low=.7); FMat('pD',['#EBCFA0'],.85,.35,22,.5,.05)
+FMat('pC',['#CFE6DA','#DDF0E6'],.8,.3,22,.55,.05,low=.6); FMat('pP',['#E4CBD6'],.85,.35,22,.55,.05,low=.6); FMat('tG',['#1F5F54','#5DB09C','#3B8878'],.6,.25,30,.7,.1); FMat('tP',['#5E3448','#B07C92','#875468'],.6,.25,30,.7,.1); FMat('plm',['#6B3F54','#7F4F66'],.7,.4,34,.5,.12,'wood'); FMat('clP',['#A4708A'],.9,.2,40,.4,.05); FMat('rub',['#1E2226','#2B3036'],.75,.4,40,.35,.1)
 FMat('tR',['#9E3A25','#EC7A55','#CB5236'],.62,.25,30,.7,.1); FMat('tB',['#2C527A','#6CA3D1','#437299'],.55,.25,30,.7,.1); FMat('tY',['#B06C18','#F5BE55','#D98F29'],.6,.25,30,.7,.1)
 FMat('wd',['#6B4227','#8A5834','#7A4C2D'],.75,.5,34,.5,.16,'wood'); FMat('wl',['#A8713F','#BE8850'],.7,.5,34,.5,.14,'wood'); FMat('trim',['#FBF4E3'],.6,.15,30,.5,.03); FMat('stn',['#B9AE97','#D8CDB5','#A59A84','#CBBFA6'],.9,.6,18,.65,.1); FMat('stnD',['#8E8776','#A69D89'],.9,.6,18,.6,.1)
 FMat('bk',['#8F3F28','#C76A47'],.85,.35,40,.55,.1,'brick'); FMat('bkS',['#9A4A30','#C46C49','#B2583A'],.85,.4,30,.6,.1); FMat('irn',['#2F3B40'],.42,.2,40,.2,.12,metal=.7); FMat('stl',['#8FA0A6','#A9B7BC'],.34,.12,24,.5,.08,metal=.75); FMat('cop',['#C06A38','#D9804B'],.32,.15,20,.5,.12,metal=.8); FMat('brs',['#D9982C','#F0B544'],.3,.12,20,.5,.08,metal=.75)
@@ -104,6 +106,15 @@ def slope(b,a,c,h,mat,r,hipf=0,rows=11,tw=.135,skip=None): # 朝 -Y 的一面屋
             elif off and j==n: x-=w/4;w/=2
             if skip and skip(x,(y0+y1)/2): continue
             tile(b,x,(y0+y1)/2,(z0+z1)/2+.035,w*.97,ln,0,p,mat,r)
+def mans(b,a,h,I,mat,r,rows=7,tw=.135): # 四面陡屋頂：a 屋簷半寬、I 往內收多少
+    e=lambda t:(a-I*t**.8,h*t)
+    for s in range(4):
+        X=b.X.copy(); b.X=X@Matrix.Rotation((s+1)*PI/2,4,'Z')
+        for i in range(rows):
+            (y0,z0),(y1,z1)=e(i/rows),e((i+1)/rows); hw=(y0+y1)/2; n=round(2*hw/tw); off=.5*(i%2)
+            for j in range(n+(i%2)): x=(j+.5-off)/n*2*hw-hw; w=2*hw/n; x,w=(x+w/4,w/2) if off and j==0 else (x-w/4,w/2) if off and j==n else (x,w); tile(b,x,-(y0+y1)/2,(z0+z1)/2+.01,w*.97,math.hypot(y0-y1,z1-z0)*1.3,0,math.atan2(z1-z0,y0-y1)-.07,mat,r)
+        [ridge(b,(e(i/rows)[0],-e(i/rows)[0],e(i/rows)[1]+.03),(e((i+1)/rows)[0],-e((i+1)/rows)[0],e((i+1)/rows)[1]+.03),mat,r,.036,1) for i in range(rows)]; b.X=X
+    [b.box(0,0,e(i/rows)[1]-.03,2*e((i+1)/rows)[0]-.05,2*e((i+1)/rows)[0]-.05,h/rows+.01,'wd',0) for i in range(rows)]
 def ridge(b,p,q,mat,r,rad=.055,n=None): # 屋脊瓦
     p,q=Vector(p),Vector(q); d=q-p; n=n or max(2,round(d.length/.16))
     for i in range(n): A=p+d*(i/n)-d*(.03/n); C=p+d*((i+1)/n)+d*(.12/n); up=Vector((0,0,.012*(i%2)+r.uniform(0,.006))); b.tube([A+up,C+up*.3],rad*r.uniform(.96,1.05),mat,8)
@@ -120,18 +131,18 @@ def gwall(b,w,c,h,wm,r,tim=True,win_=True): # 朝 -Y 的山牆面
     if win_: b.cyl(0,y-.01,h*.5,.125,.07,'trim','Y',seg=24,bev=.01); b.cyl(0,y-.025,h*.5,.092,.07,'glw','Y',seg=24,bev=0); b.box(0,y-.065,h*.5-.092,.016,.012,.184,'trim',0); b.box(0,y-.065,h*.5-.008,.184,.012,.016,'trim',0)
 def chimney(b,x,y,z,h,s=.25):
     b.box(x,y,z,s,s,h,'bk',.008); [b.box(x,y,z+h-.13+.045*i,s+.05+.045*i,s+.05+.045*i,.046,'bkS',.008) for i in range(2)]; b.box(x,y,z+h-.03,s+.12,s+.12,.045,'stn',.012); [(b.cyl(x+q*s*.25,y,z+h+.01,.05,.14,'tR',r2=.04,seg=14,bev=0),b.cyl(x+q*s*.25,y,z+h+.13,.05,.025,'tR',seg=14,bev=.006),b.cyl(x+q*s*.25,y,z+h+.15,.032,.008,'coalF',seg=12,bev=0)) for q in(-1,1)]
-def dormer(b,x,c,s,h,w,mat,wm,r,sh=None,fl=True): # 老虎窗：立在朝 -Y 屋頂的 s 位置
-    y=-c*s; z=prof(s,h); hh=.34; dh=w*.62; dep=.62; [b.box(x+v*(w/2-.031),y+dep/2+.012,z-.05,.06,dep,hh+.049,wm,0) for v in(-1,1)]; b.box(x,y+dep/2+.1,z-.05,w-.13,dep-.1,hh+.04,'wd',0); X=b.X.copy()
-    b.X=X@Matrix.Translation((x,y,z)); ww=w*.56; wall(b,0,-.05,hh+.05,[(0,.05,ww,.27)],wm,w/2,.08); window(b,0,0,.05,ww,.27,r,None,False,True,False); b.box(0,-.03,.015,w+.03,.1,.035,'trim',.008); 
+def dormer(b,x,c,s,h,w,mat,wm,r,sh=None,fl=True,pos=None,dep=.62,hh=.34,tl=.13): # 老虎窗：立在朝 -Y 屋頂的 s 位置，或直接給 (y,z)
+    y,z=pos or (-c*s,prof(s,h)); dh=w*.62; [b.box(x+v*(w/2-.031),y+dep/2+.012,z-.05,.06,dep,hh+.049,wm,0) for v in(-1,1)]; b.box(x,y+dep/2+.1,z-.05,w-.13,dep-.1,hh+.04,'wd',0); X=b.X.copy()
+    b.X=X@Matrix.Translation((x,y,z)); ww=min(.34,w*.56); wall(b,0,-.05,hh+.05,[(0,.05,ww,hh-.07)],wm,w/2,.08); window(b,0,0,.05,ww,hh-.07,r,None,False,True,False); b.box(0,-.03,.015,w+.03,.1,.035,'trim',.008); 
     if fl: bush(b,0,-.07,.05,w*.8,r,h=.06)
     P=gableP(w/2+.1,dh); q=[(px,pz+hh) for px,pz in P if abs(px)<w/2]; poly(b,[(w/2,hh-.02),(-w/2,hh-.02)]+q,0,.08,wm); [beamz(b,v*(w/2),hh+.02,0,hh+dh*.9,-.012,.035,.03) for v in(-1,1)]; b.X=X@Matrix.Translation((x,y,z+hh)); barge(b,-.07,w/2+.1,dh,w=.055,seg=5) if 0 else None
     for sg in(-1,1): # 兩片小屋頂
-        b.X=X@Matrix.Translation((x,y+dep/2-.06,z+hh-.02))@Matrix.Rotation(sg*PI/2,4,'Z'); slope(b,dep/2+.06,w/2+.1,dh,mat,r,rows=4,tw=.13)
+        b.X=X@Matrix.Translation((x,y+dep/2-.06,z+hh-.02))@Matrix.Rotation(sg*PI/2,4,'Z'); slope(b,dep/2+.06,w/2+.1,dh,mat,r,rows=max(4,round(w*8)),tw=tl)
     b.X=X@Matrix.Translation((x,y,z+hh-.02)); [poly(b,[(sg*(w/2+.11)*(i/5),prof(i/5,dh)+.045),(sg*(w/2+.11)*((i+1)/5),prof((i+1)/5,dh)+.045),(sg*(w/2+.11)*((i+1)/5),prof((i+1)/5,dh)-.015),(sg*(w/2+.11)*(i/5),prof(i/5,dh)-.015)],-.13,-.1,'trim') for sg in(-1,1) for i in range(5)]; ridge(b,(0,-.13,dh+.03),(0,dep,dh+.03),mat,r,.036); b.X=X
 def ivyP(b,x,y,z,h,r,n=300,wd=.2): leaves(b,[(x+max(-1.3*wd,min(1.3*wd,r.gauss(0,wd)*(1.25-q))),y-r.uniform(.0,.05),z+q*h) for q in(r.random()**1.1 for _ in range(n))],r,'lvA',.042); leaves(b,[(x+r.gauss(0,wd*.8)*(1.2-q),y-r.uniform(.04,.08),z+q*h) for q in(r.random() for _ in range(n//3))],r,'lvB',.036)
 def base(b,n,r): # 石砌牆腳和鋪面
     b.box(0,0,0,n-.04,n-.04,.07,'stnD',.02); Hh=n/2-.045
-    for s in(3,0): # 一塊塊大小不一的石頭
+    for s in VIS: # 一塊塊大小不一的石頭
         at(b,s)
         for row in range(2):
             x=-Hh
@@ -145,49 +156,69 @@ def eave(o,z=FH+.0): # 只投影、不入鏡的屋簷
     e=B(); e.box(0,0,z,o,o,.05,'trim',0); q=put(e.mesh('e'),0,0); q.visible_camera=False; return q
 def gutter(b,a,y,z): b.tube([(-a,y,z),(a,y,z)],.03,'cop',8)
 # ---------- 民宅 ----------
-HS=dict(h0=('pA','tR','red','grn','cloth'),h1=('pD','tB','blu','red','clB'))
+HS=dict(h0=('pA','tR','red','grn','cloth'),h1=('pD','tB','blu','red','clB'),h2=('pC','tY','mst','blu','cloth'),h3=('pB','tG','grn','mst','clY'))
+def clap(b,H,z,h,ops,mat): # 一條條橫釘的雨淋板，遇到窗戶就斷開
+    n=round(h/.083)
+    for i in range(n):
+        q=z+i*h/n; x=-H; O=[o for o in ops if o[1]-.03<q+.05 and q<o[1]+o[3]+.02]
+        for t,o,w,k,*_ in O+[(H+.0,0,0,0)]: (t-w/2-x>.02) and b.box((x+t-w/2)/2,-H-.004,q,t-w/2-x,.02,h/n+.006,mat,.003,tilt=('X',-.12)); x=t+w/2
 def house(k,gnd):
-    wm,rm,sh,dm,cu=HS[k]; b=B(); r=random.Random(7+gnd*3+(k=='h1')*11); z=.1 if gnd else 0; H=.875 if gnd else .93; m=2 if gnd else 3; zb=.27 if gnd else z+.02; top=z+FH; tim=k=='h0'
+    wm,rm,sh,dm,cu=HS[k]; b=B(); r=random.Random(7+gnd*3+int(k[1])*11); ev=k in('h0','h2'); z=.1 if gnd else 0; H=.875 if gnd else .93; m=2 if gnd else 3; zb=.27 if gnd else z+.02; top=z+FH; tim=k=='h0'
     if gnd: base(b,2,r)
-    b.box(0,0,zb,2*H-.24,2*H-.24,top-zb,'wd',0); D=-H*.5 if k=='h0' else H*.5
-    for s in(3,0):
+    b.box(0,0,zb,2*H-.24,2*H-.24,top-zb,'wd',0);
+    for s in VIS:
         at(b,s); ops=[]; wz=z+.33 if gnd else z+.3; wh=.4
         for i in range(m):
             t=((i+.5)/m*2-1)*H
-            if gnd and s==3 and i==(0 if k=='h0' else 1): ops.append((t,z+.17,.36,.63))
+            if gnd and s==3 and i==(0 if ev else 1): ops.append((t,z+.17,.36,.63))
             else: ops.append((t,wz,.34 if gnd else .28,wh))
         wall(b,H,zb,top-zb,ops,wm)
         if s==0: b.box(H-.001,0,zb,.002,.002,.002,wm,0)
         if tim: frame(b,H,zb-.01,top-zb,m,r)
+        elif k=='h2': clap(b,H,zb,top-zb,ops,wm); [b.box(q*(H-.035),-H-.012,zb,.09,.06,top-zb-.05,'trim',.01) for q in(-1,1)]
         else: # 轉角石和腰線
             for q in(-1,1):
                 for j in range(6): w=.17 if j%2 else .11; b.box(q*(H-w/2+.012),-H-.004,zb+.01+j*(top-zb-.07)/6,w+.02,.05,(top-zb-.07)/6-.012,'stn',.014)
         for i,(t,o,w,h) in enumerate(ops):
             if h>.6: fdoor(b,t,H,o,w,h,dm,r)
             else:
-                window(b,t,H,o,w,h,r,sh,(s==3 or not gnd) and not(k=='h1' and not gnd and s==3),(i+s+gnd)%2==0,True,cu)
+                window(b,t,H,o,w,h,r,sh,(s==3 or not gnd) and not(k in('h1','h2') and not gnd and s==3) and not(k=='h3' and not gnd and s==0 and i==1),(i+s+gnd)%2==0,True,cu)
                 if tim and not gnd: [beamz(b,t+q*.27,zb+.06,t+q*.12,zb+.21,-H-.014,.04,.04) for q in(-1,1)] if s==0 else None
         if gnd and s==3: # 門上的小雨遮和壁燈
-            t=ops[0 if k=='h0' else 1][0]; X=b.X.copy(); b.X=X@Matrix.Translation((t,-H+.0,.9)); [b.tube([(q*.24,-.02,-.17),(q*.24,-.24,.0)],.018,'wd',6) for q in(-1,1)]; slope(b,.31,.34,.17,rm,r,rows=3,tw=.13); b.box(0,-.33,-.03,.64,.03,.04,'trim',.006); b.X=X; lantern(b,t+(.36 if k=='h0' else -.36),-H-.03,.68)
+            t=ops[0 if ev else 1][0]; X=b.X.copy(); b.X=X@Matrix.Translation((t,-H+.0,.9)); [b.tube([(q*.24,-.02,-.17),(q*.24,-.24,.0)],.018,'wd',6) for q in(-1,1)]; slope(b,.31,.34,.17,rm,r,rows=3,tw=.13); b.box(0,-.33,-.03,.64,.03,.04,'trim',.006); b.X=X; lantern(b,t+(.36 if ev else -.36),-H-.03,.68)
         if not gnd: # 樓板外挑，露出一根根托樑
             [b.box(((j+.5)/9*2-1)*H,-H+.0,-.055,.055,.11,.075,'wd',.01) for j in range(9)]; b.box(0,-H-.005,z-.0,2*H+.04,.06,.05,'wd' if tim else 'trim',.01)
+        if k=='h2' and not gnd and s==3: # 木陽台
+            b.box(0,-H-.16,.08,1.72,.32,.05,'wl',.01); [b.tube([(q*.72,-H,-.16),(q*.72,-H-.26,.08)],.028,'wd',6) for q in(-1,0,1)]; b.box(0,-H-.3,.37,1.76,.045,.04,'trim',.01); b.box(0,-H-.3,.16,1.72,.03,.03,'trim',.006); [b.box((j/20*2-1)*.84,-H-.3,.12,.036,.018,.27,'trim',.005) for j in range(21)]; [b.box(q*.85,-H-.3,.1,.06,.06,.33,'trim',.01) for q in(-1,1)]; [b.box(q*.85,-H-.15,.37,.035,.28,.035,'trim',.008) for q in(-1,1)]; [bush(b,(j-1)*.54,-H-.32,.2,.34,r,('flY','flR','flW'),.08,.1) for j in range(3)]
+        if k=='h3' and not gnd and s==0: # 凸窗：下面有石托，上面有小瓦頂
+            b.box(0,-H-.1,.1,.56,.24,.14,'trim',.02); b.box(0,-H-.07,.03,.4,.16,.09,'stn',.02); b.box(0,-H-.1,.24,.5,.2,.44,'glw',0); [b.box(q*.235,-H-.2,.24,.05,.05,.44,'trim',.006) for q in(-1,0,1)]; [b.box(q*.255,-H-.1,.44,.03,.22,.025,'trim',.004) for q in(-1,1)]; b.box(0,-H-.205,.5,.5,.03,.025,'trim',.004); b.box(0,-H-.11,.67,.6,.28,.045,'trim',.01)
+            X=b.X.copy(); b.X=X@Matrix.Translation((0,-H,.71)); slope(b,.31,.3,.14,rm,r,rows=2,tw=.13); b.X=X
         if k=='h1' and not gnd and s==3: # 鍛鐵陽台
             b.box(0,-H-.17,.1,1.5,.32,.05,'stn',.014); [b.box(q*.6,-H-.09,-.03,.07,.18,.14,'stn',.02) for q in(-1,1)]; b.box(0,-H-.31,.42,1.5,.03,.026,'irn',.006); b.box(0,-H-.31,.19,1.5,.02,.018,'irn',0); [b.box((j/22*2-1)*.74,-H-.31,.14,.012,.012,.29,'irn',0) for j in range(23)]; [b.box(q*.74,-H-.16,.42,.024,.3,.024,'irn',0) for q in(-1,1)]; [b.box(q*.74,-H-.05-.08*j,.14,.012,.012,.29,'irn',0) for q in(-1,1) for j in range(4)]; [b.torus((j-2.5)*.25,-H-.312,.31,.055,.007,'irn','Y',seg=14) for j in range(6)]; [bush(b,(j-1)*.46,-H-.33,.2,.3,r,('flR','flP','flW'),.08,.12) for j in range(3)]
     b.X=Matrix(); b.box(0,0,top-.06,2*H+.05,2*H+.05,.05,'wd' if tim else 'trim',.01)
     if k=='h0':
         at(b,3); ivyP(b,H*.93,-H-.03,.12 if gnd else 0,.95 if gnd else .62,r,420 if gnd else 200,.15); at(b,0); ivyP(b,-H*.95,-H-.03,.12 if gnd else 0,.9 if gnd else .4,r,300 if gnd else 110,.13)
+    if k=='h3': at(b,0); ivyP(b,H*.93,-H-.03,.12 if gnd else 0,.9 if gnd else .7,r,360 if gnd else 220,.14)
     if gnd: # 門口的盆栽和木桶
-        at(b,3); x=-.9 if k=='h1' else .08; b.cyl(x,-.93,.06,.07,.13,'tR',r2=.085,seg=16); bush(b,x,-.93,.21,.15,r,('flP','flW'),.14,.12); at(b,0)
+        at(b,3); x=.08 if ev else -.9; b.cyl(x,-.93,.06,.07,.13,'tR',r2=.085,seg=16); bush(b,x,-.93,.21,.15,r,('flP','flW'),.14,.12); at(b,0)
         for q in(-.12,): b.cyl(q,-.95,.04,.075,.2,'wl',seg=16,bev=.01); [b.cyl(q,-.95,.04+v,.08,.02,'irn',seg=16,bev=0) for v in(.03,.14)]
     b.X=Matrix(); return b.mesh('f')
 def houseR(k):
     wm,rm,sh,dm,cu=HS[k]; b=B(); r=random.Random(31); w=1.86
-    if k=='h0':
-        h=.9; c=w/2+.15; b.box(0,0,-.05,w+.06,w+.06,.05,'wd',.01)
-        P=gableP(c-.02,h-.03); at(b,3); X=b.X.copy(); b.X=Matrix.Rotation(PI/2,4,'Z'); poly(b,P[::-1],-w/2+.12,w/2-.12,'wd')
-        for s in(3,1): at(b,s); slope(b,w/2+.14,c,h,rm,r,rows=12); gutter(b,w/2+.12,-c-.015,.03)
-        for s in(0,2): at(b,s); gwall(b,w,c,h,wm,r); barge(b,-w/2-.12,c+.02,h); b.box(0,-w/2-.1,h-.1,.05,.06,.22,'trim',.01)
-        b.X=Matrix(); ridge(b,(-w/2-.14,0,h+.035),(w/2+.14,0,h+.035),rm,r); at(b,3); dormer(b,.18,c,.72,h,.46,rm,wm,r); dormer(b,-.5,c,.72,h,.4,rm,wm,r) if 0 else None; b.X=Matrix(); chimney(b,-.57,.22,.4,.86); leaves(b,[(-.57+r.gauss(0,.12),.04-r.uniform(0,.12),prof(.1,h)-r.uniform(-.06,.05)) for _ in range(40)],r,'lvB',.03)
+    if k in('h0','h2'):
+        h=.9; c=w/2+.15; o=0 if k=='h0' else 1; b.box(0,0,-.05,w+.06,w+.06,.05,'wd' if k=='h0' else 'trim',.01) # o：屋脊轉九十度
+        P=gableP(c-.02,h-.03); b.X=Matrix.Rotation(PI/2*(1+o),4,'Z'); poly(b,P[::-1],-w/2+.12,w/2-.12,'wd')
+        for s in(3,1): at(b,(s+o)%4); slope(b,w/2+.14,c,h,rm,r,rows=12); gutter(b,w/2+.12,-c-.015,.03)
+        for s in(0,2): at(b,(s+o)%4); gwall(b,w,c,h,wm,r); barge(b,-w/2-.12,c+.02,h); b.box(0,-w/2-.1,h-.1,.05,.06,.22,'trim',.01)
+        b.X=Matrix.Rotation(o*PI/2,4,'Z'); ridge(b,(-w/2-.14,0,h+.035),(w/2+.14,0,h+.035),rm,r)
+        for s in(3,1): at(b,(s+o)%4); dormer(b,.18,c,.72,h,.46,rm,wm,r) # 兩面都有老虎窗，轉向後才不會空一面
+        b.X=Matrix(); x,y=(-.57,.22) if k=='h0' else (.42,.35); chimney(b,x,y,.4,.86); k=='h0' and leaves(b,[(-.57+r.gauss(0,.12),.04-r.uniform(0,.12),prof(.1,h)-r.uniform(-.06,.05)) for _ in range(40)],r,'lvB',.03)
+    elif k=='h3': # 曼薩爾屋頂：很陡的瓦面，上面是有欄杆的屋頂露台
+        h=.62; a=w/2+.1; I=.36; b.box(0,0,-.05,w+.14,w+.14,.06,'trim',.012); mans(b,a,h,I,rm,r); t=a-I; b.box(0,0,h-.02,2*t+.12,2*t+.12,.07,'trim',.014); b.box(0,0,h+.03,2*t-.04,2*t-.04,.04,'slt',.004)
+        for s in range(4):
+            at(b,s); gutter(b,a,-a-.02,.03); [dormer(b,v*.4,0,0,0,.42,rm,wm,r,pos=(-a+.1,.1),dep=.42) for v in((-1,1) if s in(3,1) else (0,))]
+            q=t-.1; b.box(0,-q,h+.29,2*q,.025,.025,'irn',.004); [b.box((j/12*2-1)*q,-q,h+.06,.013 if j%4 else .03,.013 if j%4 else .03,.24,'irn',0) for j in range(13)]
+        b.X=Matrix(); chimney(b,-.33,.33,h,.5); b.box(-.1,-.42,h+.07,.5,.13,.1,'wl',.01); bush(b,-.1,-.42,h+.17,.5,r); b.cyl(.3,.05,h+.07,.02,.3,'trim',seg=8,bev=0); b.cyl(.3,.05,h+.3,.22,.1,'clR',r2=.02,seg=12,bev=0); b.cyl(.3,.05,h+.2,.11,.02,'wl',seg=14,bev=0)
     else:
         h=.88; c=w/2+.15; b.box(0,0,-.05,w+.08,w+.08,.06,'trim',.012); T=.12
         for i in range(12): s0=1-i/12; q=2*(c*s0*(1-T)+T*c)-.06; b.box(0,0,prof(s0,h)-.16,q-.1,q-.1,.1,'wd',0)
@@ -196,7 +227,7 @@ def houseR(k):
         for sx,sy in((-1,-1),(1,-1),(1,1),(-1,1)):
             for i in range(10): s0,s1=1-i/10,1-(i+1)/10; e=lambda s:(sx*max(.05,c*s),sy*max(.05,c*s),prof(s,h)+.05); ridge(b,e(s0),e(s1),rm,r,.045,1)
         b.cyl(0,0,h-.02,.1,.07,'stn',seg=16); b.cyl(0,0,h+.05,.014,.34,'irn',seg=6,bev=0); b.sph(0,0,h+.12,.045,'brs'); b.box(.07,0,h+.27,.2,.012,.09,'brs',.004); b.box(-.05,0,h+.3,.08,.012,.02,'brs',.003)
-        at(b,3); dormer(b,.12,c,.74,h,.46,rm,wm,r); at(b,0); dormer(b,-.05,c,.74,h,.42,rm,wm,r); b.X=Matrix(); chimney(b,-.42,.3,.2,.95)
+        [(at(b,s),dormer(b,.12 if s in(3,1) else -.05,c,.74,h,.46 if s in(3,1) else .42,rm,wm,r)) for s in range(4)]; b.X=Matrix(); chimney(b,-.42,.3,.2,.95)
     return b.mesh('r')
 # ---------- 齒輪坊 ----------
 def gwheel(b,x,y,z,R,teeth,mat,rot,d=.07,sp=5): # 朝 +X 的齒輪：輪圈、輪輻、軸心
@@ -307,17 +338,21 @@ def smeltR():
 # ---------- 拍攝：白天一張、晚上一張 ----------
 sun=next(o for o in bpy.context.scene.objects if o.type=='LIGHT'); sky=next(n for n in sc.world.node_tree.nodes if n.type=='BACKGROUND'); D0=(sun.data.energy,sky.inputs[1].default_value,tuple(sky.inputs[0].default_value))
 fill=bpy.data.lights.new('f','SUN'); fill.energy=.75; fill.angle=.6; fill.color=(1,.93,.84); fo=bpy.data.objects.new('f',fill); fo.rotation_euler=Vector((.95,-.2,.55)).to_track_quat('Z','Y').to_euler(); sc.collection.objects.link(fo) # 右側牆面補一點天光，暗面才看得到細節
-def snap(L,name,n,H_,top=None):
-    if not name.startswith(tuple(ARG.split(','))): [bpy.data.objects.remove(o) for o in L]; return
-    top=H_*.866; w=int((n*1.4142+.9)*PP); h=int((n*.7071+1.0+top)*PP); up=top/2; sc.render.resolution_x=w; sc.render.resolution_y=h; co.data.ortho_scale=max(w,h)/PP; co.location=base_loc+q@Vector((0,up,0)); m=[w,h,round(w/2,1),round(h/2+up*PP,1),S_]
-    for night in(0,1):
-        sun.data.energy=0 if night else D0[0]; fill.energy=0 if night else .75; sky.inputs[1].default_value=.07 if night else D0[1]; sky.inputs[0].default_value=(.35,.5,1,1) if night else D0[2]; [setattr(e.inputs['Emission Strength'],'default_value',c if night else d) for e,d,c in EMIT]; sc.cycles.samples=int(os.environ.get('SPP',96)); render(OUT+name+('^' if night else '')+'.png'); FM[name+('^' if night else '')]=m
+want=lambda p:any(p==a or p.startswith(a) and not a.endswith('!') or p+'!'==a for a in ARG.split(',')) # 結尾加 ! 表示名稱要完全一樣
+def snap(L,name,n,H_,off=(0,0,0),nights=(0,1)):
+    if not want(name): [bpy.data.objects.remove(o) for o in L]; return
+    top=H_*.866; w=int((n*1.4142+.9)*PP); h=int((n*.7071+1.0+top)*PP); up=top/2; w,h=[(v+2)//3*3 for v in(w,h)]; co.data.ortho_scale=max(w,h)/PP; co.location=base_loc+Vector(off)+q@Vector((0,up,0)); m=[w,h,round(w/2,1),round(h/2+up*PP,1),S_]
+    for night in(nights[:1] if DRAFT else nights): # 燈光圖只要三分之一大，遊戲裡本來就縮小用
+        t=3 if night else 1; sc.render.resolution_x=w//t; sc.render.resolution_y=h//t; sun.data.energy=0 if night else D0[0]; fill.energy=0 if night else .75; sky.inputs[1].default_value=.07 if night else D0[1]; sky.inputs[0].default_value=(.35,.5,1,1) if night else D0[2]; [setattr(e.inputs['Emission Strength'],'default_value',c if night else d) for e,d,c in EMIT]; sc.cycles.samples=int(os.environ.get('SPP',96))*(2 if night else 1); render(OUT+name+('^' if night else '')+'.png'); FM[name+('^' if night else '')]=[w//t,h//t,m[2]/t,m[3]/t,S_/t]
     for o in L: bpy.data.objects.remove(o)
-want=lambda p:p.startswith(tuple(ARG.split(",")))
 JOB=[(f'g_{k}',2,FH+.1,lambda k=k:[put(house(k,1),0,0),eave(2.02,FH+.1)]) for k in HS]+[(f'u2_{k}',2,FH,lambda k=k:[put(house(k,0),0,0),eave(2.14)]) for k in HS]+[(f'r_{k}',2,1.5,lambda k=k:[put(houseR(k),0,0)]) for k in HS]
+def turned(part,k,r): # 轉向的民宅：只做轉過來之後看得到的兩面
+    VIS[:]=[(3-r)%4,(4-r)%4]; me=houseR(k) if part=='r' else house(k,part=='g'); VIS[:]=[3,0]; return put(me,0,0,0,r*PI/2)
+for k in HS: JOB+=[x for r in(1,2,3) for x in((f'g_{k}r{r}',2,FH+.1,lambda k=k,r=r:[turned('g',k,r),eave(2.02,FH+.1)]),(f'u2_{k}r{r}',2,FH,lambda k=k,r=r:[turned('u',k,r),eave(2.14)]),(f'r_{k}r{r}',2,1.5,lambda k=k,r=r:[turned('r',k,r)]))]
 JOB+=[('g_gear',2,FH+.1,lambda:[put(gear(1),0,0),eave(2.02,FH+.1)]),('u2_gear',2,FH,lambda:[put(gear(0),0,0),eave(2.14)]),('r_gear',2,2.1,lambda:[put(gearR(),0,0)])]+[(f'gr_{i}',2,FH,lambda i=i:[put(gears(i),0,0)]) for i in range(6)]
 JOB+=[('g_smelt',3,FH+.1,lambda:[put(smelt(1),0,0),eave(2.9,FH+.1)]),('u3_smelt',3,FH,lambda:[put(smelt(0),0,0),eave(2.9)]),('r_smelt',3,2.3,lambda:[put(smeltR(),0,0)])]
-if __name__=='__main__':
-    for n,k,h,f in JOB:
-        if want(n): L=f(); print(n,'三角形',sum(len(p.vertices)-2 for p in L[0].data.polygons)); snap(L,n,k,h)
-    json.dump(FM,open(OUT+f'meta_b{ARG.replace(",","-")}.json','w')); print('fine done',len(FM))
+def shoot(J,tag):
+    for n,k,h,f in J:
+        if want(n): L=f(); snap(L,n,k,h)
+    json.dump(FM,open(OUT+f'meta_b{tag}{ARG.replace(",","-")}.json','w')); print('fine done',len(FM))
+if __name__=='__main__': shoot(JOB,'')
