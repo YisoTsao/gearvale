@@ -3,12 +3,13 @@
 整座平面城鎮就是一條生產線。劃街道、排工坊、加高樓層，把鐵礦做成腳踏車，再讓送貨員騎上自己做的腳踏車。
 
 - `bun install`、`bun run dev`、`bun run build`、`bun run test`
-- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`scenery.mjs`（水景與花草）、`hall.mjs`（鎮公所升級）、`spec.mjs a1|a2|a3|a4|a5|a6|b1`（豐富化規格 v1.0 的 Phase A 與 B-1 驗收；`DIST=資料夾` 可以改測別版的建置結果）、`cast.mjs c1|c2`（開場與角色）、`board.mjs b2|b3|fit`（支線訂單、事件、各種螢幕大小）
+- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`scenery.mjs`（水景與花草）、`hall.mjs`（鎮公所升級）、`spec.mjs a1|a2|a3|a4|a5|a6|b1`（豐富化規格 v1.0 的 Phase A 與 B-1 驗收；`DIST=資料夾` 可以改測別版的建置結果）、`cast.mjs c1|c2`（開場與角色）、`board.mjs b2|b3|fit`（支線訂單、事件、各種螢幕大小）、`marks.mjs`（地標修復與小鎮年表）
 - 效能：`node tools/bench.mjs`（畫面）、`node tools/bench-map.mjs`（大地圖畫面）、`bun tools/bench-cluster.ts`（分群）、`bun tools/bench-world.ts`（大地圖規則）、`bun tools/bench-trade.ts`（六座城市）；遊戲裡按 F3 開除錯面板
 - 進度看 `PROJECT_STATUS.md`，世界擴展 V2 的設計看 `docs/WORLD_V2_DESIGN.md`
 - 規則 `src/sim`（純邏輯，每秒 20 步，可重現），畫面 `src/render`（PixiJS 8），介面 `src/ui`（React）
 - 數值在 `src/sim/data.ts`，委託在 `src/sim/orders.ts`，地圖在 `src/sim/map.ts`（要和 `tools/art/town_ground.py` 的礦地、沃土位置一致）
 - 美術：`tools/art/*.py` 用 Blender Python 模組（`uv pip install bpy==5.3.1`，Python 3.13）。`town_sprites.py all`、`people_sprites.py`（人物）、`flora_sprites.py`（花草樹木）、`town_ground.py art-raw/town/ground.png 7680 4320 9 6 --quad`，再加 `--mask` 算瀑布遮罩、`--field` 算水流資料，最後用 `tools/pack.py` 整理成 `public/a/`
+- 地標（待修與修好）：在 `tools/art` 跑 `town_ground.py ../../art-raw/marks/t.png 7680 4320 20 6 --mark=mill,0+mill,1+mill2,0+mill2,1+light,0+light,1+view,0+view,1+mine,0+mine,1` 和 `marks.py ../../art-raw/marks/rotor.png`（風車葉片），再用 `tools/pack_marks.py` 整理成 `public/a/m.webp`、`m_pic.webp` 與 `src/data/marks.json`。只算地標附近的小塊，不用重算整張地面
 - 角色與開場漫畫：`cast_sprites.py face|hero|map|story`，再用 `tools/pack_cast.py` 整理成 `public/a/c_*.webp` 與 `src/data/cast.json`，和建築圖集分開
 - 字型：`tools/font.py <chiron-goround-tc 的 files 資料夾>`，新增中文字後要重跑。用 `@fontsource/chiron-goround-tc` 5.x，6.0.0 的中文檔沒有英數字
 
