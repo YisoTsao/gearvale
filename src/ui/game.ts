@@ -18,14 +18,16 @@ import { NAMES, type PolicyId, type Zone } from '../sim/zone'
 export const TOOLS: { tool: NonNullable<Tool>; key: string }[] = [{ tool: { k: 'road' }, key: '1' }, ...(['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'house'] as const).map((kind, i) => ({ tool: { k: 'bld' as const, kind }, key: String(i + 2) }))]
 /** 礦山開放後多出來的工具 */
 export const MT_TOOLS: typeof TOOLS = ([['station', '0'], ['copper', 'C'], ['wire', 'V'], ['cabin', 'B']] as const).map(([kind, key]) => ({ tool: { k: 'bld' as const, kind }, key }))
+/** 居民開口之後多出來的工具 */
+export const FOLK_TOOLS: typeof TOOLS = ([['garden', 'Y'], ['shop', 'U']] as const).map(([kind, key]) => ({ tool: { k: 'bld' as const, kind }, key }))
 /** 過橋之後多出來的工具 */
 export const WILD_TOOLS: typeof TOOLS = ([['depot', 'T'], ['farm', 'F'], ['inn', 'I'], ['lab', 'L']] as const).map(([kind, key]) => ({ tool: { k: 'bld' as const, kind }, key }))
 /** 工具變多之後分成幾類 */
-export const TABS: Record<Tab, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'farm', 'lab'], live: ['house', 'inn'], move: ['station', 'depot', ...PORTS], mark: [...MARKS, 'wonder'] }
-export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); return [all[0]!, ...TABS[tab].filter((kind) => kind !== 'station' || game.sim.geo.home).map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
+export const TABS: Record<Tab, Kind[]> = { make: ['mine', 'smelt', 'gear', 'tube', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'farm', 'lab'], live: ['house', 'garden', 'shop', 'inn'], move: ['station', 'depot', ...PORTS], mark: [...MARKS, 'wonder'] }
+export const tabTools = (tab: Tab): typeof TOOLS => { const all = toolsNow(); return [all[0]!, ...TABS[tab].filter((kind) => (kind !== 'station' && kind !== 'garden' && kind !== 'shop') || game.sim.geo.home).map((kind) => all.find((q) => q.tool.k === 'bld' && q.tool.kind === kind) ?? { tool: { k: 'bld' as const, kind }, key: '' })] }
 /** 分區的名字：玩家取的，或名稱庫裡的 */
 export const zoneKey = (z: Pick<Zone, 'id' | 'use' | 'name'>) => z.name || `@z.${z.use}.${(z.id - 1) % NAMES}`
-export const toolsNow = () => { const s = game.sim; return [...TOOLS, ...(s.hill ? MT_TOOLS.filter((q) => q.key !== '0' || game.sim.geo.home) : []), ...(s.wide ? WILD_TOOLS : [])] }
+export const toolsNow = () => { const s = game.sim; return [...TOOLS, ...(s.folk.open ? FOLK_TOOLS : []), ...(s.hill ? MT_TOOLS.filter((q) => q.key !== '0' || game.sim.geo.home) : []), ...(s.wide ? WILD_TOOLS : [])] }
 type P2 = [number, number]
 export class Game {
   scene = new Scene(); world = World.fresh(); /** 正在看的城市 */ get sim(): Sim { return this.world.sim } private acc = 0; private uiAt = 0
@@ -70,7 +72,7 @@ export class Game {
   private flush() {
     const V = this.world.ev; if (V.length) { this.world.ev = []; this.news(V) }
     const E = this.sim.ev; if (!E.length) return; this.sim.ev = []; this.scene.events(E)
-    for (const e of E) if (e.t === 'got') sound.play('got'); else if (e.t === 'news') { toast(e.m); sound.play(e.good ? 'order' : 'tick'); const j = ui.getState().job; if (j && !this.sim.board[j]) ui.setState({ job: '' }) } else if (e.t === 'mark') { markUp(e.m, e.g); this.scene.seeMark(e.m, true); sound.play('order'); ui.setState({ job: '' }); void this.save() } else if (e.t === 'zone') { if (e.up) { const z = this.sim.zone(e.id); if (z) { say('z.new', { z: zoneKey(z) }); sound.play('order') } } else if (e.use) say('z.gone', { z: zoneKey({ id: e.id, use: e.use, name: e.name ?? '' }) }) } else if (e.t === 'order') { reward(e.i); sound.play('order'); void this.save(); if (e.i === 4 || e.i === ORDERS.length - 1) setTimeout(() => ui.setState({ finale: true }), 6800); if (!ui.getState().tool && !this.ptr.size) { const st = this.sim.lines[0] && this.sim.blds.get(this.sim.lines[0].b); this.scene.tour(...(e.i === 6 && st ? [st.x + 1, st.y + 1] as const : e.i === 8 ? [-9, 18] as const : [19, 19] as const)) } }
+    for (const e of E) if (e.t === 'got') sound.play('got'); else if (e.t === 'news') { toast(e.m); sound.play(e.good ? 'order' : 'tick'); const j = ui.getState().job; if (j && !this.sim.board[j]) ui.setState({ job: '' }) } else if (e.t === 'folk') { toast(msg('n4.want')); sound.play('order'); ui.setState({ folkNew: true }) } else if (e.t === 'mark') { markUp(e.m, e.g); this.scene.seeMark(e.m, true); sound.play('order'); ui.setState({ job: '' }); void this.save() } else if (e.t === 'zone') { if (e.up) { const z = this.sim.zone(e.id); if (z) { say('z.new', { z: zoneKey(z) }); sound.play('order') } } else if (e.use) say('z.gone', { z: zoneKey({ id: e.id, use: e.use, name: e.name ?? '' }) }) } else if (e.t === 'order') { reward(e.i); sound.play('order'); void this.save(); if (e.i === 4 || e.i === ORDERS.length - 1) setTimeout(() => ui.setState({ finale: true }), 6800); if (!ui.getState().tool && !this.ptr.size) { const st = this.sim.lines[0] && this.sim.blds.get(this.sim.lines[0].b); this.scene.tour(...(e.i === 6 && st ? [st.x + 1, st.y + 1] as const : e.i === 8 ? [-9, 18] as const : [19, 19] as const)) } }
   }
   /** 測試用：快轉 */
   fast(sec: number) { for (let i = 0; i < sec * 20; i++) this.world.step(); this.flush(); this.bump() }
@@ -153,7 +155,10 @@ export class Game {
   /** 從纜車站派人過河，或叫回來 */
   crew(on: boolean) { const l = this.sim.lineOf(ui.getState().sel); if (l && this.act(on ? this.sim.send(l) : this.sim.recall(l), msg(on ? 't.sent' : 't.recalled'))) sound.play('tick') }
   /** 物流面板 */
-  flow(on: boolean) { if (on) { this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.select(0) } ui.setState({ flow: on }); this.bump() }
+  flow(on: boolean) { if (on) { this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.select(0); this.folk(false) } ui.setState({ flow: on }); this.bump() }
+  /** 居民面板 */
+  folk(on: boolean) { if (on) { this.setTool(null); if (ui.getState().zmap) this.zoneMap(false); this.select(0); ui.setState({ flow: false, folkNew: false }) } this.scene.homes = on; ui.setState({ folk: on }); this.bump() }
+  folkFirst(on: boolean) { this.sim.folk.first = on; sound.play('tick'); this.bump(); void this.save() }
   /** 從庫存交付給委託 */
   give() { const n = this.sim.spare, i = ORDERS[this.sim.order]?.item; if (this.act(this.sim.give(), msg('t.gave', { n, i: `@i.${i}` }))) { sound.play('got'); this.flush(); void this.save() } }
   /** 從年表開始修一個地標 */
@@ -249,7 +254,7 @@ export class Game {
       if (s.atlas) { if (k === 'escape' || k === 'o') this.atlas(false); return }
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { this.keys.add(k); if (k.startsWith('arrow')) e.preventDefault(); return } if (e.repeat) return
       if (k === 'escape') { this.cancel() } else if (k === 'q') this.copySel(); else if (k === 'x') this.setTool(s.tool?.k === 'del' ? null : { k: 'del' }); else if (k === 'z') { if (e.shiftKey) this.redo(); else this.undo() } else if (k === 'r') this.turn(); else if (k === 'g') this.moveSel(); else if ((k === 'delete' || k === 'backspace') && s.sel) this.removeSel()
-      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'j') this.flow(!s.flow); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
+      else if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); ui.setState({ speed: s.speed ? 0 : 1 }) } else if (k === 'h') this.home(); else if (k === 'm') { if (this.sim.geo.home) this.hill() } else if (k === 'o' && this.world.open) this.atlas(); else if (k === 'p' && this.sim.hill) this.zoneMap(); else if (k === 'j') this.flow(!s.flow); else if (k === 'k' && this.sim.folk.open) this.folk(!s.folk); else if (k === 'n' && this.sim.wide && this.sim.geo.home) this.wild(); else { const t = toolsNow().find((q) => q.key.toLowerCase() === k); if (t) this.setTool(t.tool) }
     })
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase())); addEventListener('blur', () => { this.keys.clear(); this.ptr.clear(); this.drag = null })
   }

@@ -36,7 +36,7 @@ void main(){
   float a=1.; if(uHome>.5){ vec2 e=min(vPx-uPic.xy,uPic.zw-vPx); float inp=smoothstep(0.,260.,min(e.x,e.y)+(ns(c*.5)-.5)*90.); a=1.-inp*(1.-smoothstep(68.6,71.6,c.x+(ns(c*.6)-.5)*1.6)); }
   col=mix(col,mist,edge); finalColor=vec4(col,1.)*a;
 }`
-const ROOF: Partial<Record<Bld['kind'], number>> = { mine: 0x8e9aa0, copper: 0xc98a5a, smelt: 0xe0694c, gear: 0xf0ae3c, tube: 0x3fa392, rubber: 0x5a9a4a, tire: 0x9a5f86, bike: 0xe0694c, wire: 0xc98a5a, cabin: 0x4f7fa8, station: 0x4f9fb0, depot: 0x2f8f80, hall: 0x2f9a86 }
+const ROOF: Partial<Record<Bld['kind'], number>> = { mine: 0x8e9aa0, copper: 0xc98a5a, smelt: 0xe0694c, gear: 0xf0ae3c, tube: 0x3fa392, rubber: 0x5a9a4a, tire: 0x9a5f86, bike: 0xe0694c, wire: 0xc98a5a, cabin: 0x4f7fa8, station: 0x4f9fb0, depot: 0x2f8f80, hall: 0x2f9a86, garden: 0x7db24e, shop: 0x3f8f80 }
 const HOUSE = [0xf58062, 0x5595cd, 0xf8ba48, 0x49aa9e]
 const dim = (c: number, k: number) => (Math.round(((c >> 16) & 255) * k) << 16) | (Math.round(((c >> 8) & 255) * k) << 8) | Math.round((c & 255) * k)
 

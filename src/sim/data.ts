@@ -1,7 +1,7 @@
 /** 物品與工坊資料。速度單位：每層樓每分鐘 */
-export const ITEMS = ['ore', 'ingot', 'tube', 'gear', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'food', 'post', 'chip'] as const
+export const ITEMS = ['ore', 'ingot', 'tube', 'gear', 'rubber', 'tire', 'bike', 'copper', 'wire', 'cabin', 'food', 'post', 'chip', 'goods'] as const
 export type Item = (typeof ITEMS)[number]
-export type Craft = 'mine' | 'rubber' | 'smelt' | 'tube' | 'gear' | 'tire' | 'bike' | 'copper' | 'wire' | 'cabin' | 'farm' | 'inn' | 'lab'
+export type Craft = 'mine' | 'rubber' | 'smelt' | 'tube' | 'gear' | 'tire' | 'bike' | 'copper' | 'wire' | 'cabin' | 'farm' | 'inn' | 'lab' | 'garden' | 'shop'
 /** 分區地標：每個分區一座 */
 export type Mark = 'park' | 'market' | 'power' | 'mill' | 'ware' | 'tower' | 'dome'
 /** 城際港站 */
@@ -30,6 +30,8 @@ export const DEFS: Record<Kind, Def> = {
   farm: { size: 3, in: [], out: 'food', rate: 16, soil: 2, use: 'agr', solo: true, max: 3, rise: 0.55, top: 1.9 },
   inn: { size: 2, in: [['food', 2]], out: 'post', rate: 8, use: 'tou', solo: true, max: 3, rise: 0.72, top: 2.5 },
   lab: { size: 2, in: [['wire', 1], ['gear', 1]], out: 'chip', rate: 6, use: 'tec', solo: true, max: 3, rise: 0.8, top: 2.1 },
+  garden: { size: 3, in: [], out: 'food', rate: 12, soil: 2, use: 'agr', solo: true, max: 3, rise: 0.5, top: 1.5, cost: { ingot: 10, tube: 6 } },
+  shop: { size: 2, in: [['ingot', 1], ['rubber', 1]], out: 'goods', rate: 8, use: 'com', solo: true, max: 3, rise: 0.7, top: 2, cost: { ingot: 10, tube: 10 } },
   park: { size: 2, in: [], out: null, rate: 0, use: 'res', solo: true, top: 1.4, cost: { ingot: 16, tube: 8 } },
   market: { size: 3, in: [], out: null, rate: 0, use: 'com', solo: true, top: 2.4, cost: { ingot: 24, tube: 16 } },
   power: { size: 3, in: [], out: null, rate: 0, use: 'ind', solo: true, top: 2.9, cost: { ingot: 24, tube: 24 } },

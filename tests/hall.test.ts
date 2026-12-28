@@ -1,3 +1,4 @@
+import { FOLK_KINDS } from '../src/sim/folk'
 import { describe, expect, it } from 'vitest'
 import { DEFS, MAXF, maxOf, type Kind } from '../src/sim/data'
 import { BOUNDS, MAXT, TIERS, areaTier, boundsOf, capTier, floorFee, needOf, tierOf } from '../src/sim/hall'
@@ -12,7 +13,8 @@ const copy = (s: Sim) => JSON.parse(JSON.stringify(s.save())) as Save
 
 describe('等級表', () => {
   it('每種建物剛好在一級開放，上限和地塊只會變多，第 4 級起和發展階段一對一', () => {
-    const all = TIERS.flatMap((q) => q.opens); expect(new Set(all).size).toBe(all.length); for (const k of KINDS) if (k !== 'hall') expect(all, k).toContain(k)
+    const all = TIERS.flatMap((q) => q.opens); expect(new Set(all).size).toBe(all.length); for (const k of KINDS) if (k !== 'hall' && !FOLK_KINDS.includes(k)) expect(all, k).toContain(k)
+    for (const k of FOLK_KINDS) expect(all, `${k} 由委託 4 開放，不在等級表`).not.toContain(k)
     for (let i = 1; i < MAXT; i++) { expect(TIERS[i]!.cap).toBeGreaterThanOrEqual(TIERS[i - 1]!.cap); expect(TIERS[i]!.lots).toBeGreaterThanOrEqual(TIERS[i - 1]!.lots); expect(TIERS[i]!.look).toBeGreaterThanOrEqual(TIERS[i - 1]!.look); expect(Object.keys(TIERS[i]!.cost).length).toBeGreaterThan(1) }
     expect(MAXT - 3).toBe(TOP); expect(STAGES.length).toBe(TOP); expect(tierOf(MAXT).cap).toBe(MAXF); expect(capTier(5)).toBe(8)
   })
