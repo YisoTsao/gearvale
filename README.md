@@ -3,7 +3,7 @@
 整座平面城鎮就是一條生產線。劃街道、排工坊、加高樓層，把鐵礦做成腳踏車，再讓送貨員騎上自己做的腳踏車。
 
 - `bun install`、`bun run dev`、`bun run build`、`bun run test`
-- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`scenery.mjs`（水景與花草）、`hall.mjs`（鎮公所升級）、`spec.mjs a1|a2|a3|a4|a5|a6|b1`（豐富化規格 v1.0 的 Phase A 與 B-1 驗收；`DIST=資料夾` 可以改測別版的建置結果）、`cast.mjs c1|c2`（開場與角色）
+- 實際操作檢查：先 build，再 `node tools/playtest.mjs desk|touch`（從頭玩到尾）、`node tools/accept.mjs save|broken|guide|lang|feel`（修正規格書 v1.0 的驗收條件）、`node tools/merge.mjs`（建築融合、搬移、旋轉、復原）、`node tools/ferry.mjs`（派人搭纜車）、`fuse.mjs`（工坊融合）、`build-show.mjs`（施工演出）、`world.mjs`（開墾與大城市）、`zone.mjs`（分區）、`trade.mjs`（多城市與貿易）、`scenery.mjs`（水景與花草）、`hall.mjs`（鎮公所升級）、`spec.mjs a1|a2|a3|a4|a5|a6|b1`（豐富化規格 v1.0 的 Phase A 與 B-1 驗收；`DIST=資料夾` 可以改測別版的建置結果）、`cast.mjs c1|c2`（開場與角色）、`board.mjs b2|b3|fit`（支線訂單、事件、各種螢幕大小）
 - 效能：`node tools/bench.mjs`（畫面）、`node tools/bench-map.mjs`（大地圖畫面）、`bun tools/bench-cluster.ts`（分群）、`bun tools/bench-world.ts`（大地圖規則）、`bun tools/bench-trade.ts`（六座城市）；遊戲裡按 F3 開除錯面板
 - 進度看 `PROJECT_STATUS.md`，世界擴展 V2 的設計看 `docs/WORLD_V2_DESIGN.md`
 - 規則 `src/sim`（純邏輯，每秒 20 步，可重現），畫面 `src/render`（PixiJS 8），介面 `src/ui`（React）

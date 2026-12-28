@@ -6,6 +6,7 @@ CAST=dict(
  wen=dict(skin='a',hc='hWhite',hair='short',hat=('cast',None),who='wen',top='tTeal',leg='tNavy',shoe='bootK',extra='vest',vest='tMust',collar='tCream',fat=1.16),
  di=dict(skin='d',hc='hRed',hair='bob',who='di',top='tCream',low='skirt',leg='tPurple',trim='tMust',shoe='bootR',boots=1,extra='apron',apron='tBrown',sleeve='short',collar='tPurple'),
  shi=dict(skin='b',hc='hGrey',hair='short',hat=('cast',None),who='shi',top='tRed',leg='tDenim',shoe='bootB',boots=1,extra='overall',beard=1,fat=1.14,collar='tRed'),
+ shang=dict(skin='c',hc='hBlack',hair='short',hat=('straw','tPurple'),top='tPurple',leg='tKhaki',shoe='bootB',boots=1,extra='pack',collar='tMust'), # 來訪的行商，沒有名字
  ling=dict(skin='a',hc='hChest',hair='braid',hat=('cast',None),who='ling',top='tMust',leg='tNavy',shoe='bootR',boots=1,extra='scarf',vest='tRed',collar='tCream'))
 def mats():
     M('smile','#A34A3A',.6); M('hWhite','#F1EDE4',.75,noise=.03); M('brass','#E9B13A',.28,.55); M('lens','#7FD3E8',.08,coat=.8); M('paper','#FFF6DF',.8); M('wax','#C6402F',.4)

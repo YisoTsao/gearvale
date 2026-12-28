@@ -1,5 +1,6 @@
 // 物流面板：每種資源的產量、消耗、存量，和現在卡在哪裡。規則在 src/sim/flow.ts
 import { t, type Key } from '../i18n'
+import { ROOM } from '../sim/board'
 import { TIERS } from '../sim/hall'
 import { NEAR, flow, necks, type Neck } from '../sim/flow'
 import { I, Ico } from './App'
@@ -13,7 +14,7 @@ export function advice(q: Neck): string {
   return t((q.why === 'men' ? 'f.short' : q.why === 'slow' && b && b.floors.length >= s.top(b.kind) ? 'f.slowMore' : `f.${q.why}`) as Key, v)
 }
 /** 第 n 級到下一級，倉庫上限怎麼變 */
-export const storeUp = (n: number) => { const a = TIERS[n - 1]!.store, b = TIERS[n]?.store; return b ? t('h.store', { a: a.ingot, b: b.ingot, c: a.tube, d: b.tube }) : t('h.storeMax') }
+export const storeUp = (n: number) => { const a = TIERS[n - 1]!.store, b = TIERS[n]?.store; const k = ROOM * game.world.home.board.gifts.store; return b ? t('h.store', { a: a.ingot + k, b: b.ingot + k, c: a.tube + k, d: b.tube + k }) : t('h.storeMax') }
 /** 委託卡上的一行：點了打開物流面板 */
 export function Stuck() { const q = necks(game.sim).find((n) => n.why !== 'give'); return q && q.why !== 'cut' && q.why !== 'none' ? <button className="why" onClick={() => game.flow(true)}><I n="flow" s={16} /><span>{advice(q)}</span></button> : null }
 export function Flow() {
