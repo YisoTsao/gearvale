@@ -26,10 +26,13 @@ export type CState = 'idle' | 'src' | 'load' | 'dst' | 'unload' | 'home' | 'boar
 export interface Carrier { id: number; home: number; post: number; bike: boolean; a: number; b: number; p: number; d: number; st: CState; src: number; dst: number; item: Item; n: number; t0n: number; t: number; wait: boolean; v: number; /** 貨運站的貨車：屬於哪一站，0 是送貨員 */ van: number; /** 視野外用：什麼時候走到 */ eta: number }
 export type Ev = { t: 'wall'; a: number; b: number; item: Item } | { t: 'order'; i: number } | { t: 'bike'; c: number } | { t: 'cab'; line: number } | { t: 'got'; item: Item; n: number } | { t: 'zone'; id: number; up: boolean; use?: Use; name?: string }
 export interface Save { ver: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; /** 鎮公所等級 */ tier?: number; /** 改版前就蓋過的種類 */ kept?: Kind[]; /** 地貌；沒寫是綠地 */ bio?: Bio; /** 世界工程完成了幾期 */ phase?: number; /** 其他城市、航線和運送單（world.ts） */ world?: SavedWorld; zones?: SavedZone[]; zseq?: number; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
+/** 前幾個委託算教學 */
+export const LEARN = 3
+const NIL = new Uint16Array(0), sum = (L: ArrayLike<number>) => { let n = 0; for (let k = 0; k < L.length; k++) n += L[k]!; return n }
 const FAR = 65535, newWork = (): Work => ({ p: 0, on: false, st: 1, miss: null })
 /** 每層樓的原料存放上限 */
 export const inCap = (k: Craft, q: number) => Math.max(8, Math.ceil(DEFS[k].rate * q * 0.4))
-const outCap = (k: Craft) => Math.max(6, Math.ceil(DEFS[k].rate * 0.7))
+export const outCap = (k: Craft) => Math.max(6, Math.ceil(DEFS[k].rate * 0.7))
 
 /** 目前的存檔版本。改格式時加 1，並在 MIGRATE 補上從前一版轉過來的步驟 */
 export const VER = 9
@@ -240,7 +243,8 @@ export class Sim {
   /** 規劃街道：少轉彎、繞開建築，沿用舊路最便宜。可以從建築拉到建築 */
   plan(a: number, b: number): number[] | null {
     const free = (i: number) => !this.occ[i] && this.geo.fix[i] !== 2 && !this.shut(xOf(i), yOf(i)), A = this.blds.get(this.occ[a]!), B = this.blds.get(this.occ[b]!)
-    const st = A ? this.rim(A).filter(free) : free(a) ? [a] : [], en = new Set(B ? this.rim(B).filter(free) : free(b) ? [b] : []); if (!st.length || !en.size) return null
+    const ends = (i: number, Q?: Bld) => (Q ? this.rim(Q).filter(free) : free(i) ? [i] : this.geo.fix[i] === 2 ? this.geo.paths.filter((j) => this.geo.fix[j] === 1 && Math.abs(xOf(i) - xOf(j)) + Math.abs(yOf(i) - yOf(j)) < 3) : []), st = ends(a, A), en = new Set(ends(b, B)); // 拉到噴水池上，就接到池邊的廣場
+    if (!st.length || !en.size) return null
     // 只在兩端附近的範圍找，世界再大也一樣快
     const X = [...st, ...en].map(xOf), Y = [...st, ...en].map(yOf), x0 = Math.min(...X) - 42, y0 = Math.min(...Y) - 42, w = Math.max(...X) + 43 - x0, h1 = Math.max(...Y) + 43 - y0, at = (i: number) => (yOf(i) - y0) * w + xOf(i) - x0; if (w > 260 || h1 > 260) return null
     const D = new Int32Array(w * h1 * 4).fill(1 << 29), P = new Int32Array(w * h1 * 4).fill(-1), Q: number[][] = []; const put = (k: number, c: number, p: number) => { if (c < D[k]!) { D[k] = c; P[k] = p; (Q[c] ??= []).push(k) } }, un = (k: number) => idx((k % w) + x0, ((k / w) | 0) + y0)
@@ -250,12 +254,23 @@ export class Sim {
     return null
   }
 
+  /** plan 找不到路的原因 */
+  noPath(a: number, b: number): Msg {
+    const at = (i: number): [number, number] => [xOf(i), yOf(i)], [ax] = at(a), [bx, by] = at(b); if (!this.geo.inside(bx, by)) return msg(this.geo.wild(bx, by) ? 'e.water' : bx < 0 && bx > -10 ? 'e.roadCross' : 'e.out'); if (side(ax) !== side(bx)) return msg('e.roadCross')
+    for (const i of [b, a]) { const [x, y] = at(i); if (this.shut(x, y)) return this.geo.wild(x, y) ? msg('e.wild') : msg('e.area', { n: areaTier(x, y) }) }
+    const free = (i: number) => !this.occ[i] && this.geo.fix[i] !== 2 && !this.shut(...at(i)), from = (i: number) => { const q = this.blds.get(this.occ[i]!); return q ? this.rim(q).filter(free) : [i] }, Q = from(a), seen = new Set(Q); if (!Q.length || !from(b).length) return msg('e.roadShut')
+    let wet = 0, bld = 0, land = 0; for (let h = 0; h < Q.length && h < 6000; h++) for (const e of STEP) { const j = Q[h]! + e, [x, y] = at(j); if (seen.has(j)) continue; seen.add(j); if (!this.geo.inside(x, y)) { if (this.wet(x, y)) wet++ } else if (this.occ[j]) bld++; else if (this.shut(x, y)) land++; else if (free(j)) Q.push(j) }
+    return msg(wet > bld && wet >= land ? 'e.roadWater' : land > bld ? 'e.roadLand' : 'e.roadBld')
+  }
+
   // ---------- 街道與距離 ----------
   ring(b: Bld): number[] { const L: number[] = []; for (let k = 0; k < b.n; k++) for (const [x, y] of [[b.x + k, b.y - 1], [b.x + b.n, b.y + k], [b.x + k, b.y + b.n], [b.x - 1, b.y + k]] as const) if (this.geo.inside(x, y)) L.push(idx(x, y)); return L }
   /** 整個建築群的外圍，自己的排最前面 */
   private rim(b: Bld): number[] { const g = this.group(b.id); return g ? [...new Set([b.id, ...g.ids].flatMap((i) => this.ring(this.blds.get(i)!)))] : this.ring(b) }
   /** 出入口：融合後整群共用，裡面那棟沒臨街也能從鄰居的門進出 */
-  access(b: Bld): number[] { const c = this.gates.get(b.id); if (c) return c; const L = this.rim(b).filter((i) => this.walk(i)); this.gates.set(b.id, L); return L }
+  access(b: Bld): number[] { const c = this.gates.get(b.id); if (c) return c; let L = this.rim(b).filter((i) => this.walk(i)); if (!L.length && b.kind === 'house' && this.beside(b)) L = this.access(this.hall); this.gates.set(b.id, L); return L }
+  /** 民宅緊貼鎮公所：大門前就是廣場，算接上了 */
+  private beside(b: Bld): boolean { return this.members(b.id).some((q) => this.near(q).some((t) => t.kind === 'hall')) }
   /** 走得到的格子編成一串連號，距離表只記這些格子，世界再大也不會變慢 */
   private roadV = 0; private laneV = -1; private lanes: number[] = []; private rid = new Int32Array(AREA).fill(-1); private comp = new Int32Array(0); private fields = new Map<number, { f: Uint16Array; src: number[]; topo: number; full: boolean }>(); private nears = new Map<number, Bld[]>()
   private survey() {
@@ -324,23 +339,52 @@ export class Sim {
   private specs = new WeakMap<Bld, { n: number; in: Bag; out: Bag }>()
   private spec(b: Bld) { let q = this.specs.get(b); if (!q || q.n !== b.floors.length) { q = { n: b.floors.length, in: bag(), out: bag() }; for (const k of b.floors) { for (const [i, c] of DEFS[k].in) q.in[i] += inCap(k as Craft, c); const o = DEFS[k].out; if (o) q.out[o]++ } this.specs.set(b, q) } return q }
   /** 鎮公所急著要幾個（扣掉路上的）：升級的材料，還有蓋一棟民宅的鐵錠 */
+  /** 鎮公所倉庫這種貨最多放幾個，0 是不存放。上限跟著鎮公所等級（hall.ts 的 store） */
+  store(it: Item): number { return it === 'ingot' || it === 'tube' ? tierOf(this.tier).store[it] : it === 'food' || it === 'post' || it === 'chip' ? Math.max(12, this.saving[it] ?? 0) : 0 }
+  /** 現在能從庫存直接交付幾個給委託。前三個委託是教學：產線要先接通、庫存要一次夠，才不會跳過教學 */
+  get spare(): number { const o = ORDERS[this.order]; if (!o || (o.tier ?? 1) > this.tier) return 0; const have = this.stock[o.item]; return this.order < LEARN && (have < o.n || !this.ready(o.item)) ? 0 : Math.max(0, Math.min(have, o.n - this.got)) }
+  /** 從庫存交付：扣掉庫存、推進委託，不夠的等送貨員送來 */
+  give(): Msg | null { const n = this.spare, o = ORDERS[this.order]; if (!n || !o) return msg('e.giveNone'); this.stock[o.item] -= n; this.got += n; if (this.got >= o.n) this.finish(); return null }
+  /** 成品堆著沒人要的原因：store 是鎮公所倉庫的 i 滿了（可能在更下游），sated 是下游都還夠用，null 是有人要、只是還沒搬走 */
+  jam(b: Bld, seen: number[] = []): { k: 'store' | 'sated'; i: Item } | null {
+    const at = `${this.topo},${this.order},${Math.floor(this.tick / 10)}`; if (at !== this.jamAt) { this.jamAt = at; this.jams.clear() } if (!seen.length && this.jams.has(b.id)) return this.jams.get(b.id)!
+    const out = DEFS[b.kind].out; if (!out) return null; let r: { k: 'store' | 'sated'; i: Item } | null = { k: 'sated', i: out }; const o = ORDERS[this.order]
+    for (const t of this.big ? this.around(b.x, b.y, 2) : this.blds.values()) {
+      if (t === b || seen.includes(t.id)) continue; if (t.kind === 'hall') { const cap = this.store(out); if (!cap && o?.item !== out && !this.need(t, out)) continue; if (!this.feeds(b, t)) continue; if (o?.item === out || !cap || t.inv[out] < cap) { r = null; break } r = { k: 'store', i: out }; continue }
+      const c = this.cap(t, out); if (!c && !dock(t) && t.kind !== 'wonder') continue; if (!this.feeds(b, t) && !this.near(b).includes(t)) continue; if (this.need(t, out) > 0) { r = null; break } if (c && r.k === 'sated' && t.work.every((w) => w.st === 2)) { const q = this.jam(t, [...seen, b.id]); if (q?.k === 'store') r = q }
+    }
+    if (!seen.length) this.jams.set(b.id, r); return r
+  }
+  private jams = new Map<number, { k: 'store' | 'sated'; i: Item } | null>(); private jamAt = ''
   private owed(it: Item) { const n = Math.max(this.ask ? this.saving[it] ?? 0 : 0, it === 'ingot' && this.tier > 1 ? HOUSE_INGOTS : 0); return n && n - this.hall.inv[it] - this.hall.inc[it] }
   /** 鎮公所下一級要的材料，先替它備著 */
   private get saving(): Partial<Bag> { return this.geo.home ? TIERS[this.tier]?.cost ?? {} : {} }
   /** 還想要幾個（扣掉路上的） */
   need(b: Bld, it: Item): number {
-    if (b.kind === 'hall') { const o = ORDERS[this.order], want = o?.item === it ? o.n - this.got : 0, up = this.saving[it] ?? 0, keep = it === 'ingot' ? Math.max(40, up + 10) : it === 'tube' ? Math.max(36, up + 12) : it === 'bike' ? 8 : it === 'cabin' ? Math.max(0, this.lines.length * (MAX_CABS - FREE_CABS) - this.cabins) : it === 'food' || it === 'post' || it === 'chip' ? Math.max(12, up) : 0; return Math.max(0, want + Math.max(0, keep - b.inv[it]) - b.inc[it]) }
+    if (b.kind === 'hall') { const o = ORDERS[this.order], want = o?.item === it ? o.n - this.got : 0, keep = it === 'bike' ? 8 : it === 'cabin' ? Math.max(0, this.lines.length * (MAX_CABS - FREE_CABS) - this.cabins) : this.store(it); return Math.max(0, want + Math.max(0, keep - b.inv[it]) - b.inc[it]) }
     if (b.kind === 'wonder') return Math.max(0, (this.task?.[it] ?? 0) - b.inv[it] - b.inc[it])
     if (dock(b)) return Math.max(0, (isPort(b.kind) ? b.want[it] : Math.min(DOCK, b.want[it])) - b.up[it] - b.inc[it])
     const c = this.cap(b, it); return c ? Math.max(0, (this.makes(b, it) ? c >> 1 : c) - b.inv[it] - b.inc[it]) : 0
   }
   extra(b: Bld, it: Item): number { return dock(b) ? Math.max(0, b.inv[it] - b.res[it]) : b.kind === 'hall' || !this.makes(b, it) ? 0 : Math.max(0, b.inv[it] - b.res[it] - this.cap(b, it)) }
-  rate(it: Item): number { return this.hist[ITEMS.indexOf(it)]!.reduce((a, b) => a + b, 0) }
+  rate(it: Item): number { return sum(this.hist[ITEMS.indexOf(it)]!) }
+  // ---------- 最近一分鐘的統計，給物流面板用（flow.ts），不存檔 ----------
+  private useH = ITEMS.map(() => new Uint16Array(12)); /** 每種產品的工坊各花多少時間在：生產、成品堆滿 */ private runH = ITEMS.map(() => new Uint16Array(12)); private fullH = ITEMS.map(() => new Uint16Array(12)); /** 做 a 缺 b 的時間 */ private lackH = new Map<string, Uint16Array>(); private busyH = new Float32Array(12); private seenH = new Uint16Array(12)
+  private get slot() { return Math.floor(this.tick / (5 * TPS)) % 12 }
+  private used(it: Item, n: number) { this.useH[ITEMS.indexOf(it)]![this.slot]! += n }
+  /** 每分鐘用掉幾個：工坊的原料，加上交給委託的 */
+  usage(it: Item): number { return sum(this.useH[ITEMS.indexOf(it)]!) }
+  get busy(): number { return this.carriers.filter((c) => c.st !== 'idle' && c.st !== 'home').length }
+  /** 送貨員平均有幾成在忙 */
+  get load(): number { const n = sum(this.seenH); return n ? sum(this.busyH) / n : this.busy / Math.max(1, this.carriers.length) }
+  /** 做 it 的工坊，生產、堆滿、缺各種料的時間各占幾成 */
+  spent(it: Item): { run: number; full: number; lack: [Item, number][] } { const k = ITEMS.indexOf(it), run = sum(this.runH[k]!), full = sum(this.fullH[k]!), lack = ITEMS.map((i): [Item, number] => [i, sum(this.lackH.get(it + i) ?? NIL)]).filter((q) => q[1] > 0), all = Math.max(1, run + full + lack.reduce((a, q) => a + q[1], 0)); return { run: run / all, full: full / all, lack: lack.map(([i, n]): [Item, number] => [i, n / all]).sort((a, b) => b[1] - a[1]) } }
+  private sample() { const k = this.slot; for (const b of this.shops()) b.floors.forEach((f, j) => { const w = b.work[j]!, o = DEFS[f].out; if (!o) return; const i = ITEMS.indexOf(o); if (w.on) this.runH[i]![k]!++; else if (w.st === 2) this.fullH[i]![k]!++; else if (w.miss) { let L = this.lackH.get(o + w.miss); if (!L) this.lackH.set(o + w.miss, (L = new Uint16Array(12))); L[k]!++ } }); this.busyH[k]! += this.busy / Math.max(1, this.carriers.length); this.seenH[k]!++ }
   private receive(b: Bld, it: Item, n: number) {
     if (dock(b)) { b.up[it] += n; return } if (b.kind !== 'hall') { b.inv[it] += n; return } this.ev.push({ t: 'got', item: it, n }); const o = ORDERS[this.order]
     if (it === 'bike') for (let k = 0; k < n; k++) { const c = this.carriers.find((q) => !q.bike); if (c) { c.bike = true; this.ev.push({ t: 'bike', c: c.id }) } else this.riders++ }
-    if (it === 'cabin') { this.cabins += n; this.ev.push({ t: 'cab', line: 0 }) } const vis = it === 'bike' || it === 'cabin'
-    if (o?.item === it) { const u = Math.min(n, o.n - this.got); this.got += u; if (!vis) b.inv[it] += n - u; if (this.got >= o.n) this.finish() } else if (!vis) b.inv[it] += n
+    if (it === 'cabin') { this.cabins += n; this.ev.push({ t: 'cab', line: 0 }) } const vis = it === 'bike' || it === 'cabin'; if (vis) this.used(it, n)
+    if (o?.item === it) { const u = Math.min(n, o.n - this.got); this.got += u; if (!vis) this.used(it, u); if (!vis) b.inv[it] += n - u; if (this.got >= o.n) this.finish() } else if (!vis) b.inv[it] += n
   }
   private finish() { this.ev.push({ t: 'order', i: this.order }); this.order++; this.got = 0; if (this.order === 1) this.hire(2) }
   /** 鎮公所多請幾位送貨員 */
@@ -348,7 +392,7 @@ export class Sim {
 
   // ---------- 每步 ----------
   step() {
-    this.tick++; this.settle(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of this.hist) h[k] = 0 }
+    this.tick++; this.settle(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of [...this.hist, ...this.useH, ...this.runH, ...this.fullH, ...this.lackH.values(), this.busyH, this.seenH]) h[k] = 0 } if (!this.cold && this.tick % TPS === 0) this.sample()
     const big = this.big; for (const b of this.shops()) if (!big || this.hot[ckAt(b.x, b.y)]) this.work(b); else if ((this.tick + b.id) % 20 === 0) this.batch(b, 20)
     if (this.lines.length) { if (this.tick % 10 === 0) this.wants(); this.cable() }
     if (this.vans.length && this.tick % 10 === 0) this.freight()
@@ -373,7 +417,7 @@ export class Sim {
   private batch(b: Bld, k: number) {
     for (let f = 0; f < b.floors.length; f++) {
       const kd = b.floors[f] as Craft, d = DEFS[kd], w = b.work[f]!, out = d.out!, v = (d.rate * this.power * this.boost(b, out)) / 60 / TPS, room = outCap(kd) * b.floors.filter((q) => q === kd).length; let left = v * k
-      while (left > 0) { if (!w.on) { if (b.inv[out] - this.cap(b, out) >= room) { w.st = 2; w.miss = null; break } const m = d.in.find(([i, q]) => b.inv[i] < q); if (m) { w.st = 1; w.miss = m[0]; break } for (const [i, q] of d.in) b.inv[i] -= q; w.on = true; w.st = 0; w.miss = null } const u = Math.min(left, 1 - w.p); w.p += u; left -= u; if (w.p >= 1 - 1e-9) { w.p = 0; w.on = false; b.inv[out]++; this.made[out]++; this.hist[ITEMS.indexOf(out)]![Math.floor(this.tick / (5 * TPS)) % 12]!++ } }
+      while (left > 0) { if (!w.on) { if (b.inv[out] - this.cap(b, out) >= room) { w.st = 2; w.miss = null; break } const m = d.in.find(([i, q]) => b.inv[i] < q); if (m) { w.st = 1; w.miss = m[0]; break } for (const [i, q] of d.in) { b.inv[i] -= q; this.used(i, q) } w.on = true; w.st = 0; w.miss = null } const u = Math.min(left, 1 - w.p); w.p += u; left -= u; if (w.p >= 1 - 1e-9) { w.p = 0; w.on = false; b.inv[out]++; this.made[out]++; this.hist[ITEMS.indexOf(out)]![Math.floor(this.tick / (5 * TPS)) % 12]!++ } }
     }
   }
   /** 看不到的送貨員不必一格一格走：算好什麼時候到，時間到了直接換下一個動作。貨物的帳和一般送貨完全一樣 */
@@ -460,7 +504,7 @@ export class Sim {
       const k = b.floors[f] as Craft, d = DEFS[k], w = b.work[f]!, out = d.out!
       if (!w.on) {
         const cnt = b.floors.filter((q) => q === k).length; if (b.inv[out] - this.cap(b, out) >= outCap(k) * cnt) { w.st = 2; w.miss = null; continue }
-        const m = d.in.find(([i, q]) => b.inv[i] < q); if (m) { w.st = 1; w.miss = m[0]; continue } for (const [i, q] of d.in) b.inv[i] -= q; w.on = true; w.st = 0; w.miss = null
+        const m = d.in.find(([i, q]) => b.inv[i] < q); if (m) { w.st = 1; w.miss = m[0]; continue } for (const [i, q] of d.in) { b.inv[i] -= q; this.used(i, q) } w.on = true; w.st = 0; w.miss = null
       }
       w.p += (d.rate * this.power * this.boost(b, out)) / 60 / TPS; if (w.p >= 1) { w.p = 0; w.on = false; b.inv[out]++; this.made[out]++; this.hist[ITEMS.indexOf(out)]![Math.floor(this.tick / (5 * TPS)) % 12]!++ }
     }
@@ -562,5 +606,5 @@ export class Sim {
     s.regroup([...s.blds.keys()]); for (const f of o.fuses ?? []) { const r = fuseOf(f.r), L = f.ids.map((i) => s.blds.get(i)); if (r && L.every((b) => b) && fits(r, L as Bld[], s.land)) s.weld(r, f.ids, false) }
     s.cabins = o.cabins ?? 0; for (const [a, b] of o.lines ?? []) { const A = s.blds.get(a), B = s.blds.get(b); if (A?.kind === 'station' && B?.kind === 'station') s.lines.push({ a, b, len: Math.hypot(A.x - B.x, A.y - B.y), cabs: [] }) } s.wire(); s.seq = o.seq; s.tick = o.tick; s.order = o.order; s.got = o.got; s.riders = o.riders; s.made = { ...bag(), ...o.made }; s.zoneL = (o.zones ?? []).map((z) => ({ ...z, mark: 0 })); s.zseq = o.zseq ?? 1; s.touch(); s.zones(true); s.ev = []; for (const c of o.carriers) if (s.blds.has(c.home)) s.spawn(c.home, c.bike, c.v, c.post && s.lines.some((l) => l.b === c.post) ? c.post : 0); return s
   }
-  why(w: Work): Msg { return w.st === 0 ? msg('w.run') : w.st === 2 ? msg('w.full') : w.miss ? msg('w.miss', { i: `@i.${w.miss}` }) : msg('w.wait') }
+  why(w: Work, b: Bld): Msg { const j = w.st === 2 ? this.jam(b) : null; return w.st === 0 ? msg('w.run') : j?.k === 'store' ? msg('w.store', { i: `@i.${j.i}`, a: this.stock[j.i], b: this.store(j.i) }) : j ? msg('w.sated') : w.st === 2 ? msg('w.full') : w.miss ? msg('w.miss', { i: `@i.${w.miss}` }) : msg('w.wait') }
 }

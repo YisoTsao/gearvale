@@ -1,5 +1,6 @@
 import { ImageSource, Rectangle, Texture } from 'pixi.js'
 import atlas from '../data/atlas.json'
+import cast from '../data/cast.json'
 export const A = atlas as unknown as { pages: number; frames: Record<string, [number, number, number, number, number, number, number, number?]>; gw: number; gh: number; gc: number }
 /** k 是畫到世界裡要縮多少：一般的圖是兩倍大，人物和花是三倍 */
 export interface Spr { t: Texture; ax: number; ay: number; k: number }
@@ -8,6 +9,7 @@ export const load = async (n: string, mip = true) => new ImageSource({ resource:
 export async function loadAll(prog: (p: number) => void): Promise<{ g: ImageSource; spr: Record<string, Spr> }> {
   const names = ['g.webp', ...Array.from({ length: A.pages }, (_, i) => `s${i}.webp`)]; let k = 0; const src = await Promise.all(names.map(async (n) => { const s = await load(n); prog(++k / names.length); return s }))
   const spr: Record<string, Spr> = {}; for (const [n, [p, x, y, w, h, ax, ay, q = 1]] of Object.entries(A.frames)) spr[n] = { t: new Texture({ source: src[1 + p]!, frame: new Rectangle(x, y, w, h) }), ax: ax / w, ay: ay / h, k: 0.5 / q }
+  const m = await load('c_map.webp'); for (const [n, f] of Object.entries(cast as unknown as Record<string, number[]>)) { const [x, y, w, h, ax, ay, q] = f as [number, number, number, number, number, number, number]; spr[n] = { t: new Texture({ source: m, frame: new Rectangle(x, y, w, h) }), ax: ax / w, ay: ay / h, k: 0.5 / q } }
   return { g: src[0]!, spr }
 }
 const c2 = (w: number, h: number, f: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')!); return Texture.from(c) }
