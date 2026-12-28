@@ -5,6 +5,7 @@ import { FUSES } from './fuse'
 import { Geo } from './geo'
 import { MAXT } from './hall'
 import { CH, WX, WY, ck, idx } from './map'
+import { MARKS, MARK_IDS } from './marks'
 import { ORDERS } from './orders'
 import { MOST } from './board'
 import { Sim, type Bld } from './sim'
@@ -19,10 +20,10 @@ type Theme = Use | 'wood'
 const HOMES: string[][] = [['###', '#.#', '###'], ['###', '#.#'], ['####'], ['##', '##'], ['###', '#..'], ['###', '.#.'], ['###', '###'], ['##', '#.'], ['#'], ['##'], ['###', '#..', '#..']]
 /** 每種街區依序蓋什麼。礦場、農場這些要看土，由 SOIL 另外決定 */
 const MIX: Record<Exclude<Theme, 'wood' | 'res' | 'agr'>, Kind[]> = {
-  ind: ['smelt', 'smelt', 'gear', 'tube', 'smelt', 'gear', 'cabin', 'wire'], com: ['tire', 'bike', 'tire', 'bike', 'bike', 'tire'],
+  ind: ['smelt', 'smelt', 'gear', 'tube', 'smelt', 'gear', 'cabin', 'wire'], com: ['tire', 'bike', 'shop', 'tire', 'bike', 'bike', 'tire'],
   tou: ['inn'], tec: ['lab'], log: ['depot', 'depot', 'coach', 'depot', 'depot', 'depot', 'rail', 'depot', 'depot', 'air', 'depot'],
 }
-const ON: Record<number, Kind[]> = { 1: ['mine'], 2: ['farm', 'rubber', 'farm'], 3: ['copper'] }
+const ON: Record<number, Kind[]> = { 1: ['mine'], 2: ['farm', 'rubber', 'garden', 'farm'], 3: ['copper'] }
 /** 沒有礦也沒有沃土的區塊，輪流當這幾種街區 */
 const TURN: Theme[] = ['res', 'com', 'tou', 'res', 'tec', 'log', 'res', 'com']
 /** 一位送貨員配幾棟民宅。照規則滿級民宅會住 10 位，全城上萬人會太擠也跑不動 */
@@ -49,7 +50,7 @@ class Builder {
   /** 這塊地主要是哪一種土 */
   private soil(q: Block) { const n = [0, 0, 0, 0]; for (let y = q.y; y < q.y + q.h; y++) for (let x = q.x; x < q.x + q.w; x++) if (this.g.inside(x, y)) n[this.g.soil[idx(x, y)]!]!++; const k = n.indexOf(Math.max(n[1]!, n[2]!, n[3]!), 1); return n[k]! >= 9 ? k : 0 }
   fill(q: Block, th: Theme) {
-    if (th === 'wood') return; const k = this.soil(q); if (k) this.ground(q, ON[k]!)
+    if (th === 'wood') return; const k = this.soil(q); if (k) this.ground(q, ON[k]!.filter((e) => !this.s.lock(e)))
     if (th === 'agr') return // 農業區沒有沃土的地方留給田野和樹
     if (th === 'res') this.homes(q); else this.shops(q, MIX[th].filter((e) => !this.s.lock(e)))
   }
@@ -138,7 +139,7 @@ export function finish(s: Sim): boolean {
 }
 /** 完工的世界：六座城市、所有港站和航線、外國港口的交易、三期世界工程 */
 export function fullWorld(): World {
-  const w = World.fresh(), h = w.home; w.still = true; open(h); h.board.gifts = { ...MOST }; h.phase = WONDER.length
+  const w = World.fresh(), h = w.home; w.still = true; open(h); h.board.gifts = { ...MOST }; for (const m of MARK_IDS) h.board.marks[m] = MARKS[m].n; h.folk.joy = 100; h.folk.told = true; h.phase = WONDER.length
   for (const id of CITY_IDS) if (id !== 'home') { const q = CITIES[id], s = Sim.fresh(new Geo(q.seed, false, 8, q.bio)); open(s); w.cities.push({ id, sim: s }) } w.rules()
   for (const c of w.cities) { const b = new Builder(c.sim), g = c.sim.geo; const y = 19; b.street(Array.from({ length: 48 }, (_, i): [number, number] => [(g.home ? WX : 8) + i, y])); if (g.home) b.put('wonder', TOWER.x, TOWER.y); ports(c.sim, b, c.id) } w.rules()
   for (const p of PARTNER_IDS) w.deals[p] = { i: 0, got: 0, done: PARTNERS[p].deals.length }

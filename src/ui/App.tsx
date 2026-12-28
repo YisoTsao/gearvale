@@ -8,6 +8,8 @@ import { LEARN, dock, type Bld } from '../sim/sim'
 import { capTier, floorFee, tierOf } from '../sim/hall'
 import { Atlas, CityTag, Port, Tower } from './Atlas'
 import { Board } from './Board'
+import { Folk, Heart, Pantry } from './Folk'
+import { Book, MarkUp } from './Book'
 import { Flow, Stuck } from './Flow'
 import { NEAR } from '../sim/flow'
 import { Goals, Hall, HallUp, Ready } from './Hall'
@@ -23,7 +25,7 @@ const Num = ({ v }: { v: number }) => <span key={v} className="num">{v}</span>
 const Lang = () => <div className="lang" role="group" aria-label={t('lang')}>{LANGS.map(([l, n]) => <button key={l} lang={l === 'zh' ? 'zh-Hant' : 'en'} className={ui.getState().lang === l ? 'on' : ''} aria-pressed={ui.getState().lang === l} onClick={() => game.setLang(l)}>{n}</button>)}</div>
 
 export const Ico = ({ i, s = 28 }: { i: Item; s?: number }) => <img src={`./a/i_${i}.webp`} width={s} height={s} alt={t(`i.${i}`)} title={t(`i.${i}`)} draggable={false} />
-const P = { globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c-6 6-6 12 0 18M12 3c6 6 6 12 0 18', redo: 'M16 5l5 5-5 5M21 10H11a6 6 0 0 0 0 12h2', turn: 'M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5', undo: 'M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12h-2', del: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', menu: 'M4 6h16M4 12h16M4 18h16', pause: 'M8 5v14M16 5v14', play: 'M7 4l12 8-12 8z', x: 'M5 5l14 14M19 5 5 19', go: 'M4 12h15M13 6l6 6-6 6', home: 'M4 11l8-7 8 7M6 10v10h12V10', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', road: 'M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v3', hill: 'M2 20 9 7l4 7 3-4 6 10zM7 11l2 2 2-2', man: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M5 21c0-5 3-7 7-7s7 2 7 7', ok: 'M5 13l5 5L20 6', up: 'M12 20V5M5 12l7-7 7 7', zone: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', flow: 'M4 20v-7M10 20V4M16 20v-10M22 20H2', pin: 'M12 21c5-6 7-9 7-12a7 7 0 1 0-14 0c0 3 2 6 7 12M12 7v4', flag: 'M5 22V3M5 4h13l-3 4 3 4H5' }
+const P = { globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c-6 6-6 12 0 18M12 3c6 6 6 12 0 18', redo: 'M16 5l5 5-5 5M21 10H11a6 6 0 0 0 0 12h2', turn: 'M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5', undo: 'M8 5 3 10l5 5M3 10h10a6 6 0 0 1 0 12h-2', del: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', menu: 'M4 6h16M4 12h16M4 18h16', pause: 'M8 5v14M16 5v14', play: 'M7 4l12 8-12 8z', x: 'M5 5l14 14M19 5 5 19', go: 'M4 12h15M13 6l6 6-6 6', home: 'M4 11l8-7 8 7M6 10v10h12V10', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', road: 'M8 3 4 21M16 3l4 18M12 4v3M12 11v3M12 18v3', hill: 'M2 20 9 7l4 7 3-4 6 10zM7 11l2 2 2-2', man: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M5 21c0-5 3-7 7-7s7 2 7 7', ok: 'M5 13l5 5L20 6', up: 'M12 20V5M5 12l7-7 7 7', zone: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', flow: 'M4 20v-7M10 20V4M16 20v-10M22 20H2', pin: 'M12 21c5-6 7-9 7-12a7 7 0 1 0-14 0c0 3 2 6 7 12M12 7v4', heart: 'M12 20C5 15 3 11 3 8a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 3-2 7-9 12', flag: 'M5 22V3M5 4h13l-3 4 3 4H5' }
 export const I = ({ n, s = 22 }: { n: keyof typeof P; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} fill={n === 'play' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={P[n]} /></svg>
 const same = (a: Tool, b: Tool) => !!a && !!b && a.k === b.k && (a.k !== 'bld' || (b.k === 'bld' && a.kind === b.kind))
 const label = (q: NonNullable<Tool>) => (q.k === 'road' ? t('t.road') : q.k === 'bld' ? bn(q.kind) : t(q.k === 'move' ? 'p.move' : 't.del'))
@@ -81,6 +83,7 @@ function Inspector() {
     {need.length > 0 && <div className="inv">{need.map((i) => <span key={i} className={b.work.some((w) => w.miss === i) ? 'no' : ''}><Ico i={i} s={26} />{b.inv[i]}<small>/{s.cap(b, i)}</small></span>)}</div>}
     {outs.some((i) => s.extra(b, i) > 0) && <p className="row">{t(s.jam(b) ? 'p.held' : 'p.wait')}{outs.map((i) => s.extra(b, i) > 0 && <span key={i} className="mini"><Ico i={i} s={24} />{s.extra(b, i)}</span>)}</p>}
     {b.kind === 'house' && <p className="row">{t('p.live', { n: s.carriers.filter((c) => all.some((q) => q.id === c.home)).length })}<em>{t('p.liveBike', { n: s.carriers.filter((c) => c.bike && all.some((q) => q.id === c.home)).length })}</em></p>}
+    {b.kind === 'house' && <Pantry all={all} />}
     {b.kind === 'house' && !grp && !b.solo && <p className="keys">{t('p.joinHow')}</p>}
     {plant && <p className="row wrap">{t('x.in', { b: `@${all.map((q) => `b.${q.kind}`).join('+')}` })}</p>}
     {plant && <div className="parts" role="group">{all.map((q) => <button key={q.id} className={q.id === b.id ? 'on' : ''} aria-pressed={q.id === b.id} onClick={() => game.select(q.id)}><img src={thumb(q.kind)} alt="" draggable={false} />{bn(q.kind)}{q.floors.length > 1 && <small>{q.floors.length}F</small>}</button>)}</div>}
@@ -157,6 +160,7 @@ function Menu() {
     <label className="chk"><input type="checkbox" checked={low} onChange={(e) => game.setPref({ low: e.target.checked })} />{t('m.low')}</label>
     <label className="chk"><input type="checkbox" checked={quick} onChange={(e) => game.setPref({ quick: e.target.checked })} />{t('m.quick')}</label>
     <p className="keys">{t(touch ? 'm.touch' : 'm.keys')}</p>
+    <button className="big" onClick={() => ui.setState({ menu: false, book: true })}>{t('m.book')}<small>{t('m.bookNote')}</small></button>
     <button className="big" onClick={() => ui.setState({ menu: false, story: true })}>{t('m.story')}<small>{t('m.storyNote')}</small></button>
     <button className={`big ${sure ? 'bad' : ''}`} onClick={() => { if (sure) { ui.setState({ menu: false }); void game.reset() } else setSure(true) }}>{t(sure ? 'm.sure' : 'm.reset')}<small>{t(sure ? 'm.sureNote' : 'm.resetNote')}</small></button></div></div>
 }
@@ -202,10 +206,10 @@ export function App() {
   return <><div ref={el} className="stage" />
     {!s.ready && <div className="boot"><img className="hero" src="./a/c_hero.webp" alt="" draggable={false} /><h1>{t('title')}</h1><p>{s.fatal || t('u.boot')}</p>{!s.fatal && <i className="bar"><i style={{ width: `${s.load * 100}%` }} /></i>}</div>}
     {FULL && s.ready && !s.atlas && <Tour />}{s.ready && !s.intro && !s.bare && <div className={`hud ${s.touch ? 'touch' : ''}`}>
-      <div className="tl"><CityTag />{!FULL && <><Top /><div className="jobs"><Order /><Board /></div><Ready /></>}</div>
+      <div className="tl"><CityTag />{!FULL && <><div className="line1"><Top /><Heart /></div><div className="jobs"><Order /><Board /></div><Ready /></>}</div>
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
         <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.hill && game.sim.geo.home && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.hill && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.world.open && <button className="p sq go2 map" onClick={() => game.atlas()} aria-label={t('r.map')} title={t('r.map')}><I n="globe" /></button>}{game.sim.wide && game.sim.geo.home && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
-      {DEMO && <Dusk />}<Inspector /><Land /><Zones /><Flow /><div className="bot">{!FULL && <><Acts /><Dock /></>}</div></div>}
-    {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{s.debug && <Debug />}
-    {s.ready && !s.intro && <Talk />}<Menu /><Story />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
+      {DEMO && <Dusk />}<Inspector /><Land /><Zones /><Flow />{!FULL && <Folk />}<div className="bot">{!FULL && <><Acts /><Dock /></>}</div></div>}
+    {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{!s.finale && !s.stage && s.reward === null && <MarkUp />}{s.debug && <Debug />}
+    {s.ready && !s.intro && <Talk />}<Menu /><Story /><Book />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }

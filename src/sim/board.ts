@@ -5,6 +5,7 @@ import type { Who } from './cast'
 import { DEFS, TPS, type Item } from './data'
 import { tierOf } from './hall'
 import { idx, side, xOf, yOf } from './map'
+import { MARKS, MARK_IDS, MARK_REST, type MarkId, type Note } from './marks'
 import { LEARN, type Sim } from './sim'
 
 /** 獎勵：多一位送貨員、倉庫變大、廣場裝飾、全鎮送貨加速 */
@@ -13,11 +14,11 @@ export type Happening = 'trader' | 'fest' | 'night' | 'break'
 /** 先幫誰送：主線、支線、事件 */
 export type Focus = 'main' | 'side' | 'event'
 /** 支線訂單。on 是接下了；left 還剩幾步，沒接的時候是多久後換一張 */
-export interface Side { item: Item; n: number; got: number; left: number; limit: number; gift: Gift; on: boolean }
+export interface Side { item: Item; n: number; got: number; left: number; limit: number; gift: Gift; on: boolean; /** 修的是哪個地標；沒有期限 */ mark?: MarkId }
 /** 事件。soon 大於 0 是預告；cell 是壞掉的那格街道；deals 是和商人還能換幾次 */
 export interface Event { t: Happening; soon: number; left: number; item: Item; n: number; got: number; gift: Gift; cell: number; deals: number }
 export interface Gifts { men: number; store: number; deco: number }
-export interface SavedBoard { clock: number; side: Side | null; event: Event | null; focus: Focus; rest: number; wait: number; turn: number; seq: number; gifts: Gifts; brisk: number }
+export interface SavedBoard { clock: number; side: Side | null; event: Event | null; focus: Focus; rest: number; wait: number; turn: number; seq: number; gifts: Gifts; brisk: number; /** 每個地標交了幾個 */ marks?: Partial<Record<MarkId, number>>; /** 年表：o0 是第一個委託，其他是地標 */ log?: Record<string, Note> }
 
 const S = (sec: number) => sec * TPS
 /** 一天的長度、天黑、天亮（秒）；畫面的夜色用同一個時鐘 */
@@ -31,7 +32,7 @@ export const TERMS: Record<Gift, { sec: number; part: number }> = { men: { sec: 
 /** 沒接的訂單多久換一張、完成後和跳過後多久有下一張（秒） */
 export const OFFER = 150, REST = 80, SKIP = 12
 /** 誰會要這種東西；沒列的不會出現在支線 */
-export const ASKS: Partial<Record<Item, Who>> = { ingot: 'wen', tube: 'shi', gear: 'di', tire: 'ling', bike: 'wen', copper: 'shi', wire: 'di', food: 'ling', post: 'wen', chip: 'di' }
+export const ASKS: Partial<Record<Item, Who>> = { ingot: 'wen', tube: 'shi', gear: 'di', tire: 'ling', bike: 'wen', copper: 'shi', wire: 'di', food: 'ling', post: 'wen', chip: 'di', goods: 'ling' }
 /** 一張支線最多要幾個 */
 export const MAX_ASK = 30
 const POOL = Object.keys(ASKS) as Item[], GIFTS: Gift[] = ['deco', 'store', 'men']
@@ -44,7 +45,7 @@ export const FIX = 4, DEALS = 2, LOT = 0.3
 /** 腳踏車節之後才有節慶訂單 */
 export const FEST_AFTER = 5
 const EVENT_BY: Record<Happening, Who> = { trader: 'wen', night: 'ling', break: 'shi', fest: 'wen' }
-export const sideBy = (q: Side): Who => ASKS[q.item] ?? 'wen'
+export const sideBy = (q: Side): Who => q.mark ? MARKS[q.mark].by : ASKS[q.item] ?? 'wen'
 export const eventBy = (q: Event): Who => EVENT_BY[q.t]
 export const gk = (g: Gift) => `v2.${g}` as Key
 
@@ -55,7 +56,7 @@ export function yieldOf(s: Sim, it: Item): number {
 }
 
 export class Board {
-  /** 第一盞路燈亮了之後才開始有日夜 */ clock = 0; side: Side | null = null; event: Event | null = null; focus: Focus = 'main'; private rest = S(20); private wait = S(FIRST); private turn = 0; private seq = 0; gifts: Gifts = { men: 0, store: 0, deco: 0 }; /** 送貨加速還剩幾步 */ brisk = 0; /** 要的東西變了就加 1 */ v = 0
+  /** 第一盞路燈亮了之後才開始有日夜 */ clock = 0; side: Side | null = null; event: Event | null = null; focus: Focus = 'main'; private rest = S(20); private wait = S(FIRST); private turn = 0; private seq = 0; gifts: Gifts = { men: 0, store: 0, deco: 0 }; /** 送貨加速還剩幾步 */ brisk = 0; /** 要的東西變了就加 1 */ v = 0; marks: Partial<Record<MarkId, number>> = {}; log: Record<string, Note> = {}; /** 今天的日期，測試可以換掉 */ now = () => Date.now(); private markRest = 0
   /** 哪些街道最常有人送貨，挑壞掉的路段用；不存檔 */ private foot = new Map<number, number>()
   constructor(private s: Sim) {}
   /** 今天過了幾秒 */
@@ -80,8 +81,19 @@ export class Board {
 
   // ---------- 玩家的選擇 ----------
   accept() { const q = this.side; if (!q || q.on) return; q.on = true; q.left = q.limit; this.v++ }
+  // ---------- 地標 ----------
+  fixed(m: MarkId) { return (this.marks[m] ?? 0) >= MARKS[m].n }
+  /** 輪到這個地標了沒 */
+  due(m: MarkId) { return this.open && this.s.order >= MARKS[m].from && !this.fixed(m) }
+  /** 這個地標現在交了幾個 */
+  gave(m: MarkId) { return this.side?.mark === m ? this.side.got : this.marks[m] ?? 0 }
+  /** 玩家從年表或地圖開始修；手上有一般支線就要先做完 */
+  repair(m: MarkId): Msg | null { if (!this.due(m)) return msg('e.gone'); const q = this.side; if (q?.mark === m) { this.accept(); return null } if (q?.on && !q.mark) return msg('e.sideBusy'); if (q) this.drop(); this.side = this.job(m); this.accept(); return null }
+  private job(m: MarkId): Side { const k = MARKS[m]; return { item: k.item, n: k.n, got: this.marks[m] ?? 0, left: S(OFFER), limit: S(OFFER), gift: this.pick([k.gift, 'men', 'store', 'deco']), on: false, mark: m } }
+  /** 記進年表 */
+  note(k: string) { this.log[k] ??= { at: this.s.tick, day: this.now() } }
   /** 換一張，或不做了；交過的還回去 */
-  drop() { const q = this.side; if (!q) return; if (q.on) this.back(q.item, q.got); this.side = null; this.rest = S(SKIP); this.settle('side') }
+  drop() { const q = this.side; if (!q) return; if (q.mark) { this.marks[q.mark] = q.got; this.markRest = S(MARK_REST) } else if (q.on) this.back(q.item, q.got); this.side = null; this.rest = S(SKIP); this.settle('side') }
   prefer(k: Focus) { this.focus = k === 'side' && !this.side?.on ? 'main' : k === 'event' && !this.buying ? 'main' : k; this.v++ }
   /** 和商人換一次，玩家自己選要什麼 */
   trade(g: Gift): Msg | null {
@@ -96,7 +108,7 @@ export class Board {
   private pick(L: Gift[]): Gift { return L.find((g) => this.can(g)) ?? 'brisk' }
   private grant(g: Gift) { if (g === 'brisk') this.brisk = S(BRISK_SEC); else { this.gifts[g]++; if (g === 'men') this.s.hire(1); else this.s.touch() } }
   private done(k: Focus) {
-    const q = k === 'side' ? this.side : this.event; if (!q) return; this.grant(q.gift); const m = k === 'side' ? msg('n2.sideDone', { w: `@w.${sideBy(this.side!)}`, g: `@${gk(q.gift)}` }) : msg(this.event!.t === 'night' ? 'n2.nightDone' : 'n2.festDone', { g: `@${gk(q.gift)}` }); if (k === 'side') { this.side = null; this.rest = S(REST); this.say(m, true); this.settle(k) } else this.close(m, true)
+    const q = k === 'side' ? this.side : this.event; if (!q) return; this.grant(q.gift); this.s.folk.thank(); const m = k === 'side' ? msg('n2.sideDone', { w: `@w.${sideBy(this.side!)}`, g: `@${gk(q.gift)}` }) : msg(this.event!.t === 'night' ? 'n2.nightDone' : 'n2.festDone', { g: `@${gk(q.gift)}` }); if (k === 'side') { const id = this.side!.mark; this.side = null; if (id) { this.marks[id] = MARKS[id].n; this.note(id); this.rest = S(REST); this.settle(k); this.s.ev.push({ t: 'mark', m: id, g: q.gift }); return } this.rest = S(REST); this.say(m, true); this.settle(k) } else this.close(m, true)
   }
   /** 沒做完：貨還回去。鐵錠這類回倉庫，零件和腳踏車回到做它的工坊 */
   private back(it: Item, n: number) { const s = this.s; if (!n) return; const b = s.store(it) ? s.hall : [...s.blds.values()].find((q) => s.makes(q, it)) ?? s.hall; b.inv[it] += n }
@@ -107,7 +119,8 @@ export class Board {
   // ---------- 每步 ----------
   step() {
     const s = this.s; if (s.order > 0) this.clock++; if (s.cold || !this.open) return; if (this.brisk > 0) this.brisk--; if (s.tick % TPS === 0) for (const c of s.carriers) if ((c.st === 'src' || c.st === 'dst') && c.b >= 0 && s.road[c.b]) this.foot.set(c.b, (this.foot.get(c.b) ?? 0) + 1)
-    const q = this.side; if (q) { if (--q.left <= 0) { if (q.on) { this.back(q.item, q.got); this.say(msg('n2.sideLate', { w: `@w.${sideBy(q)}` })); this.rest = S(REST) } else this.rest = S(SKIP); this.side = null; this.settle('side') } } else if (--this.rest <= 0 && !this.offer()) this.rest = S(10)
+    if (this.markRest > 0) this.markRest--
+    const q = this.side; if (q) { if (q.mark && q.on) q.left = q.limit; else if (--q.left <= 0) { if (q.on) { this.back(q.item, q.got); this.say(msg('n2.sideLate', { w: `@w.${sideBy(q)}` })); this.rest = S(REST) } else { this.rest = S(SKIP); if (q.mark) this.markRest = S(MARK_REST) } this.side = null; this.settle('side') } } else if (--this.rest <= 0 && !this.offer()) this.rest = S(10)
     const e = this.event; if (!e) { if (--this.wait <= 0 && s.tick % TPS === 0) this.next(); return }
     if (e.t === 'break' && !s.road[e.cell]) { this.close(msg('n2.breakGone')); return } // 玩家自己把那格拆了
     if (e.soon > 0) { if (--e.soon <= 0) { this.v++; if (e.t === 'break') s.crack(e.cell); this.say(msg(`n2.${e.t}On`)) } return }
@@ -116,7 +129,8 @@ export class Board {
   }
   /** 出一張支線：產線接通、而且和主線要的東西不同 */
   private offer(): boolean {
-    const s = this.s, main = s.main?.item, g = this.pick([0, 1, 2].map((k) => GIFTS[(this.seq + k) % 3]!)), T = TERMS[g], L = POOL.filter((i) => i !== main && s.ready(i)); for (let k = 0; k < L.length; k++) {
+    const s = this.s, main = s.main?.item, m = this.markRest > 0 ? undefined : MARK_IDS.find((k) => this.due(k) && MARKS[k].item !== main && s.ready(MARKS[k].item)); if (m) { this.side = this.job(m); this.v++; this.say(msg('n3.new', { w: `@w.${MARKS[m].by}`, m: `@mk.${m}` })); return true }
+    const g = this.pick([0, 1, 2].map((k) => GIFTS[(this.seq + k) % 3]!)), T = TERMS[g], L = POOL.filter((i) => i !== main && s.ready(i)); for (let k = 0; k < L.length; k++) {
       const i = L[(this.seq * 5 + k) % L.length]!, n = Math.min(MAX_ASK, s.store(i) || MAX_ASK, Math.floor((yieldOf(s, i) * T.part * T.sec) / 60)); if (n < 3) continue; this.side = { item: i, n, got: 0, left: S(OFFER), limit: S(T.sec), gift: g, on: false }; this.seq++; this.v++; this.say(msg('n2.sideNew', { w: `@w.${ASKS[i]}` })); return true
     } return false
   }
@@ -140,6 +154,6 @@ export class Board {
   }
 
   // ---------- 存檔 ----------
-  save(): SavedBoard { const { clock, side, event, focus, rest, wait, turn, seq, gifts, brisk } = this; return structuredClone({ clock, side, event, focus, rest, wait, turn, seq, gifts, brisk }) }
-  load(o: SavedBoard | undefined) { if (!o) return; const { clock, side, event, focus, rest, wait, turn, seq, gifts, brisk } = structuredClone(o); Object.assign(this, { clock, side, event, focus, rest, wait, turn, seq, gifts: { ...this.gifts, ...gifts }, brisk }); if (event?.t === 'break' && event.soon <= 0 && this.s.road[event.cell]) this.s.crack(event.cell) }
+  save(): SavedBoard { const { clock, side, event, focus, rest, wait, turn, seq, gifts, brisk, marks, log } = this; return structuredClone({ clock, side, event, focus, rest, wait, turn, seq, gifts, brisk, marks, log }) }
+  load(o: SavedBoard | undefined) { if (!o) return; const { clock, side, event, focus, rest, wait, turn, seq, gifts, brisk, marks, log } = structuredClone(o); Object.assign(this, { clock, side, event, focus, rest, wait, turn, seq, gifts: { ...this.gifts, ...gifts }, brisk, marks: marks ?? {}, log: log ?? {} }); if (event?.t === 'break' && event.soon <= 0 && this.s.road[event.cell]) this.s.crack(event.cell) }
 }
