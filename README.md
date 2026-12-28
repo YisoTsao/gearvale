@@ -22,7 +22,7 @@
 - 聲音：`src/ui/audio.ts` 用 Web Audio 即時合成，沒有外部音檔
 
 - 屋頂染色：圖集裡 `名稱~` 是屋頂的染色層，顏色在 `house.ts` 的 `ROOFS`
-- 建築融合：排列和配方在 `src/sim/merge.ts`，分群在 `cluster.ts`，拼圖在 `src/render/house.ts`，圖由 `tools/art/merge_sprites.py all` 產生。只重做建築圖、不動底圖時用 `tools/pack.py --sprites`
+- 建築融合：排列和配方在 `src/sim/merge.ts`，分群在 `cluster.ts`，拼圖在 `src/render/house.ts`，庭園和裝飾的圖由 `tools/art/merge_sprites.py all` 產生。只重做建築圖、不動底圖時用 `tools/pack.py --sprites`
 - 世界：`sim/geo.ts` 地形、`sim/zone.ts` 分區、`sim/world.ts` 多城市與貿易、`sim/fuse.ts` 工坊融合，都是資料表加規則；一棟大房子的上限是 `merge.ts` 的 `MAX_LOTS`
 - 鎮公所：每級的條件、材料、開放的建物、建物等級上限、土地都在 `sim/hall.ts` 的 `TIERS`；升級只加高同一種建物
 - 操作：O 世界地圖、R 轉向、G 整群搬移、Z 復原、Shift+Z 或 Ctrl+Y 重做
@@ -36,3 +36,7 @@
 - 底圖分成 4 塊算（`town_ground.py … 7680 4320 9 6 --quad`，也可以用 `--quad=00` 一次算一塊），遊戲裡只載入畫面附近的清楚圖塊
 
 第一個可玩版在提交 `33a5f6e`，更早的「天空方舟計畫 M0」在 `b07f6d6`。
+
+- 民宅和工坊的圖（含轉向、融合）：`tools/art/fine_sprites.py`（民宅、共用材質）、`fine_works.py`（工坊）、`fine_merge.py`（融合）算圖到 `art-raw/fine`，`all` 後面可以接要算的圖名，`DRAFT=1` 是只算白天的草稿。算完依序跑 `tools/pack_fine.py`、`tools/pack.py --sprites`，最後用 `node tools/fine.mjs` 檢查
+- 圖的載入：程式在 `src/render/fine.ts`。小圖和夜間燈光一開始就載入，三倍大的圖分組，畫面上用到才載入，45 秒沒用到或超過上限（手機 56 MB、電腦 144 MB）就放掉。加新的民宅或工坊圖時，`pack_fine.py` 的 `group()` 決定它屬於哪一組
+- 示範小鎮：網址加 `?fine=demo`，擺好全部的民宅和工坊，不讀也不寫存檔

@@ -4,6 +4,7 @@ import { CH, WX, WY, ckAt, ckx, cky, idx, xOf, yOf } from '../sim/map'
 import { ORDERS, okey } from '../sim/orders'
 import { HILL, WIDE, areaTier, floorFee } from '../sim/hall'
 import type { Focus, Gift } from '../sim/board'
+import { DEMO, demo } from '../render/fine'
 import { line } from '../sim/cast'
 import { spin, type Sim, type Bld, type Save, type Spot } from '../sim/sim'
 import { detect, msg, setLang, tm, type Lang, type Msg } from '../i18n'
@@ -31,11 +32,11 @@ export class Game {
 
   async start(el: HTMLElement) {
     const early = readSetSync(); this.usePrefs(early ?? { ver: 1 }); if (!early) { const late = await readSet(); if (late) this.usePrefs(late) }
-    const mine = await claimWriter(() => void this.takeOver()); if (!mine) ui.setState({ other: 'busy' }); const old = await this.restore(); if (old) this.world = old
-    this.scene.lowMotion = ui.getState().lowMotion; this.scene.trade = this.world; this.scene.wonder = this.world.phase; await this.scene.init(el, this.sim, (p) => ui.setState({ load: p })); this.scene.zoneName = (z) => tm(msg('z.label', { n: zoneKey(z), u: `@u.${z.use}` })); this.scene.onFrame = (dt) => this.tick(dt); this.home(); this.input(this.scene.app.canvas)
+    const mine = DEMO || (await claimWriter(() => void this.takeOver())); if (!mine) ui.setState({ other: 'busy' }); const old = DEMO ? null : await this.restore(); if (old) this.world = old
+    this.scene.lowMotion = ui.getState().lowMotion; this.scene.trade = this.world; this.scene.wonder = this.world.phase; await this.scene.init(el, this.sim, (p) => ui.setState({ load: p })); this.scene.zoneName = (z) => tm(msg('z.label', { n: zoneKey(z), u: `@u.${z.use}` })); this.scene.onFrame = (dt) => this.tick(dt); this.home(); if (DEMO) { demo(this.scene); this.scene.center(9, 9, 1) } this.input(this.scene.app.canvas)
     setInterval(() => void this.save(), 20000); setInterval(() => { if (ui.getState().saveErr) void this.save() }, 5000)
     document.addEventListener('visibilitychange', () => { sound.hold(document.hidden); if (document.hidden) void this.save() }); for (const k of ['pointerdown', 'keydown'] as const) addEventListener(k, () => sound.wake(), true)
-    addEventListener('beforeunload', (e) => { if (ui.getState().saveErr) e.preventDefault() }); ui.setState({ ready: true, intro: !old && !ui.getState().gate })
+    addEventListener('beforeunload', (e) => { if (ui.getState().saveErr) e.preventDefault() }); ui.setState({ ready: true, intro: !old && !ui.getState().gate && !DEMO })
   }
   // ---------- 設定 ----------
   private usePrefs(p: Settings) { this.prefs = p; const l = p.lang ?? detect(), u = ui.getState(), v = { lang: l, lowMotion: p.low ?? u.lowMotion, quick: p.quick ?? false, music: p.music ?? true, sfx: p.sfx ?? true }; setLang(l); sound.music = v.music; sound.sfx = v.sfx; sound.apply(); this.scene.lowMotion = v.lowMotion; this.scene.quick = v.quick; ui.setState(v) }
@@ -108,7 +109,7 @@ export class Game {
   private async takeOver() { try { const L = await readSlots(); ui.setState({ other: !L[0] || L[0].slot.at <= ui.getState().savedAt ? '' : 'newer' }) } catch { ui.setState({ other: '' }) } }
   save(force = false): Promise<boolean> { const run = () => this.write(force); return (this.busy = (this.busy ?? Promise.resolve(true)).then(run, run)) }
   private async write(force: boolean): Promise<boolean> {
-    const u = ui.getState(); if (u.other || u.gate || (!force && (!u.ready || u.intro))) return false
+    const u = ui.getState(); if (DEMO || u.other || u.gate || (!force && (!u.ready || u.intro))) return false
     try {
       if (this.hold) { const L = await readSlots(); if (L.length) { ui.setState({ gate: 'found' }); return false } this.hold = false }
       const at = await writeSave(JSON.stringify({ ...this.world.save(), set: { ...this.prefs } })); if (ui.getState().saveErr) say('s.back'); ui.setState({ savedAt: at, saveErr: false }); return true

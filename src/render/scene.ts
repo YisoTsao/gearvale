@@ -14,6 +14,7 @@ import type { Ship, World } from '../sim/world'
 import type { Cluster, Lot } from '../sim/cluster'
 import { alone, merged, type Model } from './house'
 import { Perf } from './perf'
+import { Fine } from './fine'
 import { Show, edges, floor, type Part } from './show'
 import { yards } from './yard'
 import type { Who } from '../sim/cast'
@@ -69,11 +70,11 @@ export class Scene {
 
   async init(el: HTMLElement, sim: Sim, prog: (p: number) => void) {
     this.sim = sim; await this.app.init({ resizeTo: el, background: 0x7db354, antialias: true, autoDensity: true, resolution: Math.min(2, window.devicePixelRatio || 1), preference: 'webgl', powerPreference: 'high-performance' })
-    el.appendChild(this.app.canvas); this.app.stage.eventMode = 'none'; const L = await loadAll(prog); this.spr = L.spr
+    el.appendChild(this.app.canvas); this.app.stage.eventMode = 'none'; const L = await loadAll(prog); this.spr = L.spr; this.fine = new Fine(this)
     this.ground.position.set(GX, GY); const k = GW / A.gw, q = L.g.width / A.gw
     for (let y = 0; y < A.gh; y += A.gc) for (let x = 0; x < A.gw; x += A.gc) { const low = new Sprite(new Texture({ source: L.g, frame: new Rectangle(x * q, y * q, Math.min(A.gc, A.gw - x) * q, Math.min(A.gc, A.gh - y) * q) })); low.position.set(x * k, y * k); low.scale.set(k / q); this.ground.addChild(low); this.tiles.push({ x: Math.max(0, x - 1) * k, y: Math.max(0, y - 1) * k, w: A.gc * k, h: A.gc * k, s: null, src: null, on: false, low }) }
-    this.soft = softTex('255,255,255'); this.noise = noiseTex(); const [tf, fd, mk, sd] = await Promise.all([load('tufts.webp'), img('water.webp'), load('fall.webp', false), load('sand.webp', false)]); this.tuft = tf; this.water = new Water(this.noise, fd, mk, sd, this.soft); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
-    this.world.addChild(this.water.river, this.ground, this.water.top, this.roadG, this.wroadL, this.farL, this.hintL, this.townL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.signL, this.veilL, this.zoneL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.lampGlow2, this.bldGlow, this.hintN, this.ghostN); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.glowW, this.bubL)
+    this.soft = softTex('255,255,255'); this.noise = noiseTex(); const [tf, fd, mk, sd] = await Promise.all([load('tufts.webp'), img('water.webp'), load('fall.webp', false), load('sand.webp', false), this.fine.load()]); this.tuft = tf; this.water = new Water(this.noise, fd, mk, sd, this.soft); this.warm = softTex('255,196,96'); this.star = starTex(); this.bubT = [bubbleTex(0), bubbleTex(1), bubbleTex(2)]
+    this.world.addChild(this.water.river, this.ground, this.water.top, this.roadG, this.wroadL, this.farL, this.hintL, this.townL, this.gridG, this.shL, this.airS, this.objs, this.flags, this.airC, this.airR, this.signL, this.veilL, this.zoneL, this.lotG, this.fx, this.mist, this.clouds, this.over, this.linkL, this.ghostL, this.bubL); this.glowW.addChild(this.lampGlow, this.lampGlow2, this.bldGlow, this.hintN, this.ghostN); this.dark.blendMode = 'multiply'; this.glowW.blendMode = 'add'; this.world.removeChild(this.bubL); this.app.stage.addChild(this.world, this.dark, this.fine.view, this.glowW, this.bubL)
     this.raise(); for (const t of TREES) { const q = this.plant(t); if (q) this.trees.push(q) } const taken = new Set(this.trees.map((t) => t.i)); for (const [x0, y0, x1, y1] of [[0, 0, N - 1, N - 1], [MT.x0, MT.y0, MT.x1, MT.y1]] as const) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const q = taken.has(idx(x, y)) ? null : this.bloom(x, y); if (q) this.trees.push(q) }
     const F = FOUNT.x + 1, G = FOUNT.y + 1; this.objs.addChild(this.mk('fount', F, G)); this.spin = this.mk('spin_0', F, G); this.spin.zIndex += 0.1; this.objs.addChild(this.spin)
     for (const [x, y, s] of [[16.6, 21.55, 1], [23.4, 21.55, 1], [16.6, 16.45, 1], [23.4, 16.45, 1]] as const) { const b = this.mk('bench', x, y); b.scale.x *= s; this.objs.addChild(b) }
@@ -128,6 +129,12 @@ export class Scene {
   /** 點到空地或放不下時，格子閃一下 */
   flash(x: number, y: number, n: number, color: number) { const g = new Graphics(); this.poly(g, x, y, x + n, y + n).fill({ color, alpha: 0.35 }).stroke({ width: 3, color }); this.hintL.addChild(g); this.flashes.push({ g, t: 0 }) }
   /** 換語言後重畫地圖上的文字 */
+  /** 民宅和工坊的圖 */ fine!: Fine
+  /** 直接跳到夜晚或白天，給示範小鎮用 */ dusk() { this.dayT = this.night > 0.3 ? 0 : 184000 }
+  get halos() { return this.lampGlow } get halo() { return this.warm }
+  /** 每一棟建築的圖 */ *shapes(): Generator<[number, Container, Sprite]> { for (const [id, v] of this.bv) yield [id, v.c, v.glow] }
+  /** 所有掛著建築圖的容器，和是不是正在演施工；也包含放下前的預覽 */ *figures(): Generator<[Container, boolean]> { for (const v of this.bv.values()) yield [v.c, !!v.show]; for (const c of this.ghostL.children) yield [c, false] }
+  /** 地面上由遠到近的所有東西 */ things() { this.objs.sortChildren(); return this.objs.children }
   /** 外觀要重排，但建築沒變（例如換了政策） */
   touch() { this.dirty = true }
   relabel() { this.signK = '?'; this.zoneTag++; this.townAt = ''; this.fence(); for (const v of this.bv.values()) { v.bk = ''; v.bub?.destroy({ children: true }); v.bub = null } this.bubbles() }
@@ -171,7 +178,7 @@ export class Scene {
   /** 民宅的組成：獨棟用原本的圖，融合後依整群的排列決定 */
   private house(b: Bld): Model { const g = this.sim.group(b.id); if (!g) return alone(b); let q = this.sets.get(g); if (!q) { const lots = g.ids.map((i) => this.sim.blds.get(i)!); q = { topo: -1, lots, doors: [] }; this.sets.set(g, q) } if (q.topo !== this.sim.topo) { q.topo = this.sim.topo; q.doors = this.sim.doors(q.lots) } return merged(b, g, q.lots, q.doors) }
   private sets = new WeakMap<Cluster, { topo: number; lots: Bld[]; doors: ReturnType<Sim['doors']> }>()
-  private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.position.set(u, v); (s as Part).z = q.z; c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(0.5); r.position.set(u, v); r.tint = m.tint!; (r as Part).z = q.z; c.addChild(r) } } return c }
+  private stack(m: Model): Container { const c = new Container(); for (const q of m.parts) { const a = this.spr[q.n]; if (!a) continue; const s = new Sprite(a.t), [u, v] = this.raw(q.x, q.y, q.z); s.anchor.set(a.ax, a.ay); s.scale.set(a.k); s.position.set(u, v); (s as Part).z = q.z; c.addChild(s); const o = m.tint === undefined ? undefined : this.spr[`${q.n}~`]; if (o) { const r = new Sprite(o.t); r.anchor.set(o.ax, o.ay); r.scale.set(o.k); r.position.set(u, v); r.tint = m.tint!; (r as Part).z = q.z; c.addChild(r) } } return c }
   counts() { const c = this.cam, w = this.w / 2 / c.z + 160, h = this.h / 2 / c.z + 160; let visible = 0, sprites = 0; for (const v of this.bv.values()) { sprites += v.c.children.length; if (Math.abs(v.c.x - c.x) < w && Math.abs(v.c.y - c.y) < h) visible++ } return { visible, sprites, folk: this.walks.length + this.pets.length } }
   /** 把樓層和屋頂疊成一棟 */
   private townL = new Container(); /** 牌子在樹的上面，才不會被擋住 */ private signL = new Container(); private townAt = ''
@@ -183,9 +190,9 @@ export class Scene {
     for (const [x, y, k] of [[b.x1 < M ? 34 : -1, 20, 2], [13, 2.5, 3], [13, 37.5, 3]] as const) if (x > 0 && k > n) { const c = new Container(), s = new Text({ text: tr('h.lv', { n: k }), style: { fontFamily: 'PF, sans-serif', fontWeight: '800', fontSize: 22, fill: 0xffffff } }), w = s.width + 32; s.anchor.set(0.5); s.position.set(0, -34); c.addChild(new Graphics().roundRect(-3, -16, 6, 18, 2).fill(0x8a5a36).roundRect(-w / 2, -54, w, 40, 12).fill(0x2f7168).stroke({ width: 3, color: 0xfff9ea }), s); c.position.set(...q(x, y)); this.signL.addChild(c) }
   }
   private body(k: Kind, floors: readonly FloorKind[], ghost = false): Container {
-    const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(0.5); s.y = -z * HZ; (s as Part).z = z; c.addChild(s) }
+    const c = new Container(), add = (n: string, z = 0) => { const a = this.spr[n]!, s = new Sprite(a.t); s.anchor.set(a.ax, a.ay); s.scale.set(a.k); s.y = -z * HZ; (s as Part).z = z; c.addChild(s); return s }
     if (k === 'hall') add(this.hallLook === 3 ? 'hall' : `hall_${this.hallLook}`); else if (DEFS[k].solo) add(k === 'wonder' ? `wonder_${ghost || this.wonder > 2 ? 2 : this.wonder ? 1 : 0}` : floors.length > 1 ? `${k}_${floors.length}` : k); else if (k === 'station') { add('station'); if (ghost) add('stationT') } else if (k === 'mine' || k === 'rubber' || k === 'copper') add(`${k}_${floors.length}`)
-    else { const n = DEFS[k].size; floors.forEach((f, i) => add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0)); add(`r_${k}`, 0.1 + floors.length * FH) } return c
+    else { const n = DEFS[k].size; floors.forEach((f, i) => { add(i ? `u${n}_${f}` : `g_${f}`, i ? 0.1 + i * FH : 0); if (f === 'gear') { const q = add('gr_0', i ? 0.1 + i * FH : 0), o = n / 2 - 1; q.x += o * HX; q.y += o * HY; Object.assign(q, { gear: true }) } }); add(`r_${k}`, 0.1 + floors.length * FH) } return c
   }
   /** 街道依區塊分開畫，只重畫有變的那一塊 */
   private pool() {
@@ -502,6 +509,7 @@ export class Scene {
     // 點亮街道之後才有夜晚
     this.dayT += (s.board.clock - this.clockAt) * 50; this.clockAt = s.board.clock; const T = (this.dayT / 1000) % 260, n = s.order > 0 ? Math.max(0, Math.min(1, (T - 170) / 14, (252 - T) / 8)) : 0; this.night = n; this.dark.visible = this.glowW.visible = n > 0.01
     if (n > 0.01) { const m = (a: number, b: number) => Math.round(a + (b - a) * n); this.dark.clear().rect(0, 0, this.w, this.h).fill((m(255, 104) << 16) | (m(255, 122) << 8) | m(255, 190)); this.lampGlow.alpha = this.lampGlow2.alpha = n; this.bldGlow.alpha = n * 0.5 }
+    this.fine.tick(dt, (id) => !!s.blds.get(id)?.work.some((w) => w.on))
     const res = this.app.renderer.resolution, X = Math.round((this.w / 2 - c.x * c.z) * res) / res, Y = Math.round((this.h / 2 - c.y * c.z) * res) / res, bs = Math.max(0.75, Math.min(1.1, c.z)), bob = this.lowMotion ? 0 : Math.sin(this.t / 300) * 2
     for (const W of [this.world, this.glowW]) { W.scale.set(c.z); W.position.set(X, Y) }
     for (const [id, v] of this.bv) if (v.bub) { const b = s.blds.get(id); if (!b) continue; const q = this.toScreen(b.x + b.n / 2, b.y + b.n / 2, this.tall(b)); v.bub.position.set(q.x, q.y + bob); v.bub.scale.set(bs) }

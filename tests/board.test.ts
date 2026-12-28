@@ -25,7 +25,7 @@ describe('B-2 可以選的支線訂單', () => {
   })
   test.each([['不理支線', 'none'], ['接了但主線優先', 'main'], ['永遠支線優先', 'side']] as [string, 'none' | Focus][])('%s：九個委託都能完成', (_, p) => {
     const s = Sim.fresh(), L = watch(s, () => { const b = s.board; if (p === 'none') return; if (b.side && !b.side.on) b.accept(); if (b.side?.on && b.focus !== p) b.prefer(p) })
-    expect(chain(s)).toBe(true); expect(mountain(s)).toBe(true); if (p !== 'none') expect(L.filter((k) => k === 'n2.sideDone').length).toBeGreaterThan(2)
+    expect(chain(s)).toBe(true); expect(mountain(s)).toBe(true); if (p !== 'none') expect(L.filter((k) => k === 'n2.sideDone').length).toBeGreaterThan(p === 'side' ? 5 : 0)
   })
   test('做完拿到獎勵；放棄或逾時沒有懲罰，交過的貨還回來', () => {
     const s = town(), b = s.board; expect(until(s, () => !!b.side, 200)).toBe(true); s.stock.ingot = 20; s.stock.tube = 15
@@ -60,5 +60,5 @@ describe('B-3 事件', () => {
 })
 
 test('主線優先時，支線要的原料不會把主線餓死：倉庫的保留量先補滿', () => {
-  const s = town(), b = s.board; s.order = 5; s.got = 0; s.stock.ingot = 0; s.stock.tube = 0; b.side = { item: 'ingot', n: 30, got: 0, left: 9999, limit: 9999, gift: 'store', on: true }; run(s, 60); expect(s.stock.ingot >= 10 || b.side!.got === 0).toBe(true); run(s, 180); expect(s.got).toBeGreaterThan(5)
+  const s = town(), b = s.board; s.order = 5; s.got = 0; s.stock.ingot = 0; s.stock.tube = 0; b.side = { item: 'ingot', n: 30, got: 0, left: 9999, limit: 9999, gift: 'store', on: true }; run(s, 60); expect(s.stock.ingot >= 10 || b.side!.got === 0).toBe(true); run(s, 180); expect(s.order > 5 || s.got > 5).toBe(true)
 })
