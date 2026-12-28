@@ -8,6 +8,7 @@ import { MERGES } from './merge'
 import { combos, fits, fuseOf, type FuseId, type FuseRecipe } from './fuse'
 import { ORDERS, POWERED } from './orders'
 import { HILL, WIDE, areaTier, boundsOf, capTier, floorFee, needOf, tierOf, TIERS } from './hall'
+import { BRISK, Board, ROOM, type SavedBoard } from './board'
 import type { SavedWorld } from './world'
 
 export type Bag = Record<Item, number>
@@ -24,8 +25,8 @@ export interface Line { a: number; b: number; len: number; cabs: Cab[] }
 export type CState = 'idle' | 'src' | 'load' | 'dst' | 'unload' | 'home' | 'board' | 'ride'
 /** post：派駐的對岸纜車站，0 是住家這一岸；board 在站裡等車廂，ride 在車廂上 */
 export interface Carrier { id: number; home: number; post: number; bike: boolean; a: number; b: number; p: number; d: number; st: CState; src: number; dst: number; item: Item; n: number; t0n: number; t: number; wait: boolean; v: number; /** 貨運站的貨車：屬於哪一站，0 是送貨員 */ van: number; /** 視野外用：什麼時候走到 */ eta: number }
-export type Ev = { t: 'wall'; a: number; b: number; item: Item } | { t: 'order'; i: number } | { t: 'bike'; c: number } | { t: 'cab'; line: number } | { t: 'got'; item: Item; n: number } | { t: 'zone'; id: number; up: boolean; use?: Use; name?: string }
-export interface Save { ver: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; /** 鎮公所等級 */ tier?: number; /** 改版前就蓋過的種類 */ kept?: Kind[]; /** 地貌；沒寫是綠地 */ bio?: Bio; /** 世界工程完成了幾期 */ phase?: number; /** 其他城市、航線和運送單（world.ts） */ world?: SavedWorld; zones?: SavedZone[]; zseq?: number; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
+export type Ev = { t: 'wall'; a: number; b: number; item: Item } | { t: 'order'; i: number } | { t: 'bike'; c: number } | { t: 'cab'; line: number } | { t: 'got'; item: Item; n: number } | { t: 'zone'; id: number; up: boolean; use?: Use; name?: string } | { t: 'news'; m: Msg; good: boolean }
+export interface Save { ver: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; /** 鎮公所等級 */ tier?: number; /** 改版前就蓋過的種類 */ kept?: Kind[]; /** 支線訂單、事件和日夜的時鐘；舊存檔沒有就從頭開始 */ board?: SavedBoard; /** 地貌；沒寫是綠地 */ bio?: Bio; /** 世界工程完成了幾期 */ phase?: number; /** 其他城市、航線和運送單（world.ts） */ world?: SavedWorld; zones?: SavedZone[]; zseq?: number; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
 /** 前幾個委託算教學 */
 export const LEARN = 3
 const NIL = new Uint16Array(0), sum = (L: ArrayLike<number>) => { let n = 0; for (let k = 0; k < L.length; k++) n += L[k]!; return n }
@@ -84,6 +85,7 @@ export class Sim {
   lock(k: Kind): Msg | null { const g = this.gate[k]; if (g) return g; const n = needOf(k); return this.tier >= n || this.kept.has(k) ? null : msg('e.tier', { n, b: `@b.${k}` }) }
   /** 這種建物現在最高能升到幾級 */
   top(k: Kind) { return Math.min(maxOf(k), tierOf(this.tier).cap) }
+  /** 支線訂單和鎮上的事件 */ readonly board = new Board(this); /** 壞掉、暫時不能走的那格街道 */ broken = -1
   tick = 0; readonly road = new Uint8Array(AREA); /** 鋪了街道的格子 */ readonly paved = new Set<number>(); /** 開墾過的區塊 */ readonly open = new Set<number>(); vans: Carrier[] = []; occ = new Int32Array(AREA); blds = new Map<number, Bld>(); carriers: Carrier[] = []; order = 0; got = 0; riders = 0; made = bag(); cabins = 0; lines: Line[] = []; ev: Ev[] = []
   topo = 0; private seq = 1; private cseq = 1; private hist = ITEMS.map(() => new Uint16Array(12)); private crowd = new Uint8Array(AREA); private crowded: number[] = []; private undoL: Act[] = []; private redoL: Act[] = []; private undoing = false; private limbo = new Map<number, { b: Bld; crew: Crew; fuse?: { r: FuseId; ids: number[] } }>()
   private land: Land = { at: (x, y) => (this.geo.inside(x, y) ? this.occ[idx(x, y)]! : 0), get: (id) => this.blds.get(id) }; groups = new Clusters(this.land); private gates = new Map<number, number[]>(); /** 每一棟屬於哪一座融合工廠 */ private plant = new Map<number, Cluster>()
@@ -96,7 +98,7 @@ export class Sim {
   get stock(): Bag { return this.hall.inv }
   private regroup(ids: Iterable<number>) { this.groups.update(ids); this.touch() }
   touch() { this.topo++; this.gates.clear(); this.nears.clear() }
-  private pave(i: number, v: 0 | 1) { this.road[i] = v; if (v) this.paved.add(i); else this.paved.delete(i); this.roadV++ }
+  private pave(i: number, v: 0 | 1) { this.road[i] = v; if (v) this.paved.add(i); else { this.paved.delete(i); if (i === this.broken) this.broken = -1 } this.roadV++ }
 
   // ---------- 建造 ----------
   /** 造價不夠時，回傳缺什麼、現有與需要多少 */
@@ -237,12 +239,16 @@ export class Sim {
   }
   /** 建築群每一扇對外的門；lots 可以傳預覽用的假建築 */
   doors(lots: Lot[]): Door[] { const own = (x: number, y: number) => lots.find((q) => x >= q.x && y >= q.y && x < q.x + q.n && y < q.y + q.n)?.id; return doors(lots, { at: (x, y) => own(x, y) ?? this.land.at(x, y), get: this.land.get }, (x, y) => this.geo.inside(x, y) && this.walk(idx(x, y)) && own(x, y) === undefined) }
-  walk(i: number) { const f = this.geo.fix[i]; return this.road[i] === 1 || f === 1 || (f === 3 && this.wide) }
+  walk(i: number) { const f = this.geo.fix[i]; return (this.road[i] === 1 && i !== this.broken) || f === 1 || (f === 3 && this.wide) }
+  /** 街道壞了一格，-1 是修好；經過那格的人先把貨退回去，再重新找路 */
+  crack(i: number) { if (i === this.broken) return; this.broken = i; this.roadV++; this.touch(); if (i >= 0) this.stray() }
+  /** 腳下的路沒了：退回手上的貨，回家重新出發 */
+  private stray() { for (const c of [...this.carriers, ...this.vans]) if (c.a >= 0 && c.st !== 'ride' && (!this.walk(c.a) || !this.walk(c.b))) { this.cancel(c); this.toHome(c) } }
   addRoad(L: number[]): Msg | null { const M = L.filter((i) => !this.road[i] && !this.occ[i] && !this.geo.fix[i] && (this.hill || xOf(i) >= 0) && !this.shut(xOf(i), yOf(i))); if (!M.length) return null; for (const i of M) this.pave(i, 1); this.touch(); this.push(() => { this.delRoad(M); return null }, () => this.addRoad(M)); return null }
-  delRoad(L: number[]): number { const M = L.filter((i) => this.road[i]); if (!M.length) return 0; for (const i of M) this.pave(i, 0); this.touch(); for (const c of [...this.carriers, ...this.vans]) if (c.a >= 0 && c.st !== 'ride' && (!this.walk(c.a) || !this.walk(c.b))) { this.cancel(c); this.toHome(c) } this.push(() => this.addRoad(M), () => { this.delRoad(M); return null }); return M.length }
+  delRoad(L: number[]): number { const M = L.filter((i) => this.road[i]); if (!M.length) return 0; for (const i of M) this.pave(i, 0); this.touch(); this.stray(); this.push(() => this.addRoad(M), () => { this.delRoad(M); return null }); return M.length }
   /** 規劃街道：少轉彎、繞開建築，沿用舊路最便宜。可以從建築拉到建築 */
   plan(a: number, b: number): number[] | null {
-    const free = (i: number) => !this.occ[i] && this.geo.fix[i] !== 2 && !this.shut(xOf(i), yOf(i)), A = this.blds.get(this.occ[a]!), B = this.blds.get(this.occ[b]!)
+    const free = (i: number) => !this.occ[i] && i !== this.broken && this.geo.fix[i] !== 2 && !this.shut(xOf(i), yOf(i)), A = this.blds.get(this.occ[a]!), B = this.blds.get(this.occ[b]!)
     const ends = (i: number, Q?: Bld) => (Q ? this.rim(Q).filter(free) : free(i) ? [i] : this.geo.fix[i] === 2 ? this.geo.paths.filter((j) => this.geo.fix[j] === 1 && Math.abs(xOf(i) - xOf(j)) + Math.abs(yOf(i) - yOf(j)) < 3) : []), st = ends(a, A), en = new Set(ends(b, B)); // 拉到噴水池上，就接到池邊的廣場
     if (!st.length || !en.size) return null
     // 只在兩端附近的範圍找，世界再大也一樣快
@@ -274,7 +280,7 @@ export class Sim {
   /** 走得到的格子編成一串連號，距離表只記這些格子，世界再大也不會變慢 */
   private roadV = 0; private laneV = -1; private lanes: number[] = []; private rid = new Int32Array(AREA).fill(-1); private comp = new Int32Array(0); private fields = new Map<number, { f: Uint16Array; src: number[]; topo: number; full: boolean }>(); private nears = new Map<number, Bld[]>()
   private survey() {
-    const v = this.roadV * 2 + (this.wide ? 1 : 0); if (v === this.laneV) return; this.laneV = v; this.fields.clear(); for (const i of this.lanes) this.rid[i] = -1; const L = (this.lanes = [...this.paved]); for (const i of this.geo.paths) if (this.walk(i) && !this.road[i]) L.push(i)
+    const v = this.roadV * 2 + (this.wide ? 1 : 0); if (v === this.laneV) return; this.laneV = v; this.fields.clear(); for (const i of this.lanes) this.rid[i] = -1; const L = (this.lanes = [...this.paved].filter((i) => i !== this.broken)); for (const i of this.geo.paths) if (this.walk(i) && !this.road[i]) L.push(i)
     L.forEach((i, k) => { this.rid[i] = k }); this.comp = new Int32Array(L.length).fill(-1); let n = 0; for (let k = 0; k < L.length; k++) { if (this.comp[k]! >= 0) continue; const q = [k]; this.comp[k] = n; for (let h = 0; h < q.length; h++) for (const e of STEP) { const j = this.rid[L[q[h]!]! + e]!; if (j >= 0 && this.comp[j]! < 0) { this.comp[j] = n; q.push(j) } } n++ }
   }
   /** 格子屬於哪一片相連的街道，-1 是走不到 */
@@ -307,7 +313,7 @@ export class Sim {
   /** b 做得出 it：每一種原料都有上游一路接到這裡 */
   private runs(b: Bld, it: Item, seen: string[] = []): boolean { const key = `${b.id}${it}`; if (seen.includes(key)) return false; const S = [...seen, key]; return b.floors.some((k) => DEFS[k].out === it && DEFS[k].in.every(([i]) => (this.makes(b, i) && this.runs(b, i, S)) || [...this.blds.values()].some((a) => a !== b && this.makes(a, i) && this.feeds(a, b) && this.runs(a, i, S)))) }
   private memo = new Map<string, unknown>(); private memoAt = ''
-  private once<T>(k: string, f: () => T): T { const at = `${this.topo},${this.carriers.length},${this.order}`; if (at !== this.memoAt) { this.memo.clear(); this.memoAt = at } if (!this.memo.has(k)) this.memo.set(k, f()); return this.memo.get(k) as T }
+  private once<T>(k: string, f: () => T): T { const at = `${this.topo},${this.carriers.length},${this.order},${this.board.v}`; if (at !== this.memoAt) { this.memo.clear(); this.memoAt = at } if (!this.memo.has(k)) this.memo.set(k, f()); return this.memo.get(k) as T }
   /** 有工坊做得出 it，原料都送得到 */
   fed(it: Item): boolean { return this.once(`f${it}`, () => [...this.blds.values()].some((b) => this.makes(b, it) && this.runs(b, it))) }
   /** 從原料到鎮公所整條產線都接通 */
@@ -324,7 +330,7 @@ export class Sim {
     const mk = (k: Issue['k'], item: Item | null, a: Bld, t: Bld): Issue => ({ b: b.id, k, item, at: a.id, to: t.id, path: gap(a, t) }), far = (a: Bld, t: Bld) => Math.hypot(a.x - t.x, a.y - t.y), close = (L: Bld[]) => L.sort((p, q) => far(p, b) - far(q, b))[0]
     if (b.kind === 'house') return road ? null : mk('road', null, b, this.hall)
     // 先看成品有沒有出路，再看每種原料有沒有來路
-    const outs = ITEMS.filter((i) => this.makes(b, i)), self = outs.filter((i) => this.cap(b, i) > 0), out = outs.find((i) => !self.includes(i)) ?? outs[0]!, sinks = all.filter((t) => t !== b && (this.cap(t, out) > 0 || (t.kind === 'hall' && (out === ORDERS[this.order]?.item || out === 'ingot' || out === 'tube' || out === 'bike' || out === 'cabin' || out === 'food' || out === 'post' || out === 'chip')) || ((isPort(t.kind) || t.kind === 'wonder') && this.need(t, out) + t.up[out] > 0)))
+    const outs = ITEMS.filter((i) => this.makes(b, i)), self = outs.filter((i) => this.cap(b, i) > 0), out = outs.find((i) => !self.includes(i)) ?? outs[0]!, sinks = all.filter((t) => t !== b && (this.cap(t, out) > 0 || (t.kind === 'hall' && (this.asked(out) || out === 'ingot' || out === 'tube' || out === 'bike' || out === 'cabin' || out === 'food' || out === 'post' || out === 'chip')) || ((isPort(t.kind) || t.kind === 'wonder') && this.need(t, out) + t.up[out] > 0)))
     const stuck = !sinks.some((t) => this.feeds(b, t)), same = sinks.filter((t) => side(t.x) === side(b.x))
     if (stuck && !road && !this.near(b).some((q) => dock(q))) return mk('road', null, b, close(same.length ? same : side(b.x) ? this.stations(1) : [this.hall]) ?? this.hall)
     for (const f of b.floors) for (const [i] of DEFS[f].in) { if (this.makes(b, i)) continue; const src = all.filter((a) => a !== b && this.makes(a, i)); if (src.length && !src.some((a) => this.feeds(a, b))) { const a = close(src)!; return mk('cut', i, a, b) } }
@@ -340,17 +346,23 @@ export class Sim {
   private spec(b: Bld) { let q = this.specs.get(b); if (!q || q.n !== b.floors.length) { q = { n: b.floors.length, in: bag(), out: bag() }; for (const k of b.floors) { for (const [i, c] of DEFS[k].in) q.in[i] += inCap(k as Craft, c); const o = DEFS[k].out; if (o) q.out[o]++ } this.specs.set(b, q) } return q }
   /** 鎮公所急著要幾個（扣掉路上的）：升級的材料，還有蓋一棟民宅的鐵錠 */
   /** 鎮公所倉庫這種貨最多放幾個，0 是不存放。上限跟著鎮公所等級（hall.ts 的 store） */
-  store(it: Item): number { return it === 'ingot' || it === 'tube' ? tierOf(this.tier).store[it] : it === 'food' || it === 'post' || it === 'chip' ? Math.max(12, this.saving[it] ?? 0) : 0 }
+  store(it: Item): number { return it === 'ingot' || it === 'tube' ? tierOf(this.tier).store[it] + ROOM * this.board.gifts.store : it === 'food' || it === 'post' || it === 'chip' ? Math.max(12, this.saving[it] ?? 0) : 0 }
+  /** 主線委託 */
+  get main() { return ORDERS[this.order] }
+  /** 有沒有單子正在收這種東西 */
+  asked(it: Item): boolean { return this.main?.item === it || this.board.need(it) > 0 }
+  /** 同時有好幾張單子時，優先的那張要的東西先送：和鎮公所急著要的材料一樣，工坊會留一趟的量。只有主線時照平常的步調 */
+  rush(it: Item): boolean { const q = this.board.first ?? (this.board.busy ? this.main && { ...this.main, got: this.got } : null); return !!q && q.item === it && q.n - q.got - this.hall.inc[it] > 0 }
   /** 現在能從庫存直接交付幾個給委託。前三個委託是教學：產線要先接通、庫存要一次夠，才不會跳過教學 */
   get spare(): number { const o = ORDERS[this.order]; if (!o || (o.tier ?? 1) > this.tier) return 0; const have = this.stock[o.item]; return this.order < LEARN && (have < o.n || !this.ready(o.item)) ? 0 : Math.max(0, Math.min(have, o.n - this.got)) }
   /** 從庫存交付：扣掉庫存、推進委託，不夠的等送貨員送來 */
   give(): Msg | null { const n = this.spare, o = ORDERS[this.order]; if (!n || !o) return msg('e.giveNone'); this.stock[o.item] -= n; this.got += n; if (this.got >= o.n) this.finish(); return null }
   /** 成品堆著沒人要的原因：store 是鎮公所倉庫的 i 滿了（可能在更下游），sated 是下游都還夠用，null 是有人要、只是還沒搬走 */
   jam(b: Bld, seen: number[] = []): { k: 'store' | 'sated'; i: Item } | null {
-    const at = `${this.topo},${this.order},${Math.floor(this.tick / 10)}`; if (at !== this.jamAt) { this.jamAt = at; this.jams.clear() } if (!seen.length && this.jams.has(b.id)) return this.jams.get(b.id)!
-    const out = DEFS[b.kind].out; if (!out) return null; let r: { k: 'store' | 'sated'; i: Item } | null = { k: 'sated', i: out }; const o = ORDERS[this.order]
+    const at = `${this.topo},${this.order},${this.board.v},${Math.floor(this.tick / 10)}`; if (at !== this.jamAt) { this.jamAt = at; this.jams.clear() } if (!seen.length && this.jams.has(b.id)) return this.jams.get(b.id)!
+    const out = DEFS[b.kind].out; if (!out) return null; let r: { k: 'store' | 'sated'; i: Item } | null = { k: 'sated', i: out }; const ask = this.asked(out)
     for (const t of this.big ? this.around(b.x, b.y, 2) : this.blds.values()) {
-      if (t === b || seen.includes(t.id)) continue; if (t.kind === 'hall') { const cap = this.store(out); if (!cap && o?.item !== out && !this.need(t, out)) continue; if (!this.feeds(b, t)) continue; if (o?.item === out || !cap || t.inv[out] < cap) { r = null; break } r = { k: 'store', i: out }; continue }
+      if (t === b || seen.includes(t.id)) continue; if (t.kind === 'hall') { const cap = this.store(out); if (!cap && !ask && !this.need(t, out)) continue; if (!this.feeds(b, t)) continue; if (ask || !cap || t.inv[out] < cap) { r = null; break } r = { k: 'store', i: out }; continue }
       const c = this.cap(t, out); if (!c && !dock(t) && t.kind !== 'wonder') continue; if (!this.feeds(b, t) && !this.near(b).includes(t)) continue; if (this.need(t, out) > 0) { r = null; break } if (c && r.k === 'sated' && t.work.every((w) => w.st === 2)) { const q = this.jam(t, [...seen, b.id]); if (q?.k === 'store') r = q }
     }
     if (!seen.length) this.jams.set(b.id, r); return r
@@ -361,7 +373,7 @@ export class Sim {
   private get saving(): Partial<Bag> { return this.geo.home ? TIERS[this.tier]?.cost ?? {} : {} }
   /** 還想要幾個（扣掉路上的） */
   need(b: Bld, it: Item): number {
-    if (b.kind === 'hall') { const o = ORDERS[this.order], want = o?.item === it ? o.n - this.got : 0, keep = it === 'bike' ? 8 : it === 'cabin' ? Math.max(0, this.lines.length * (MAX_CABS - FREE_CABS) - this.cabins) : this.store(it); return Math.max(0, want + Math.max(0, keep - b.inv[it]) - b.inc[it]) }
+    if (b.kind === 'hall') { const o = ORDERS[this.order], want = (o?.item === it ? o.n - this.got : 0) + this.board.need(it), keep = it === 'bike' ? 8 : it === 'cabin' ? Math.max(0, this.lines.length * (MAX_CABS - FREE_CABS) - this.cabins) : this.store(it); return Math.max(0, want + Math.max(0, keep - b.inv[it]) - b.inc[it]) }
     if (b.kind === 'wonder') return Math.max(0, (this.task?.[it] ?? 0) - b.inv[it] - b.inc[it])
     if (dock(b)) return Math.max(0, (isPort(b.kind) ? b.want[it] : Math.min(DOCK, b.want[it])) - b.up[it] - b.inc[it])
     const c = this.cap(b, it); return c ? Math.max(0, (this.makes(b, it) ? c >> 1 : c) - b.inv[it] - b.inc[it]) : 0
@@ -384,7 +396,9 @@ export class Sim {
     if (dock(b)) { b.up[it] += n; return } if (b.kind !== 'hall') { b.inv[it] += n; return } this.ev.push({ t: 'got', item: it, n }); const o = ORDERS[this.order]
     if (it === 'bike') for (let k = 0; k < n; k++) { const c = this.carriers.find((q) => !q.bike); if (c) { c.bike = true; this.ev.push({ t: 'bike', c: c.id }) } else this.riders++ }
     if (it === 'cabin') { this.cabins += n; this.ev.push({ t: 'cab', line: 0 }) } const vis = it === 'bike' || it === 'cabin'; if (vis) this.used(it, n)
-    if (o?.item === it) { const u = Math.min(n, o.n - this.got); this.got += u; if (!vis) this.used(it, u); if (!vis) b.inv[it] += n - u; if (this.got >= o.n) this.finish() } else if (!vis) b.inv[it] += n
+    // 主線優先時，先補滿倉庫的保留量再給支線；不然保留量永遠不滿，送貨員會一直只送這一種
+    let left = n; const main = () => { if (o?.item === it) { const u = Math.min(left, o.n - this.got); this.got += u; left -= u } }, side = () => { left -= this.board.take(it, left) }
+    if (this.board.first) { side(); main() } else { main(); const keep = vis ? 0 : Math.min(left, Math.max(0, this.owed(it))); left -= keep; side(); left += keep } if (!vis) { this.used(it, n - left); b.inv[it] += left } if (o?.item === it && this.got >= o.n) this.finish()
   }
   private finish() { this.ev.push({ t: 'order', i: this.order }); this.order++; this.got = 0; if (this.order === 1) this.hire(2) }
   /** 鎮公所多請幾位送貨員 */
@@ -392,11 +406,11 @@ export class Sim {
 
   // ---------- 每步 ----------
   step() {
-    this.tick++; this.settle(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of [...this.hist, ...this.useH, ...this.runH, ...this.fullH, ...this.lackH.values(), this.busyH, this.seenH]) h[k] = 0 } if (!this.cold && this.tick % TPS === 0) this.sample()
+    this.tick++; this.settle(); this.board.step(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of [...this.hist, ...this.useH, ...this.runH, ...this.fullH, ...this.lackH.values(), this.busyH, this.seenH]) h[k] = 0 } if (!this.cold && this.tick % TPS === 0) this.sample()
     const big = this.big; for (const b of this.shops()) if (!big || this.hot[ckAt(b.x, b.y)]) this.work(b); else if ((this.tick + b.id) % 20 === 0) this.batch(b, 20)
     if (this.lines.length) { if (this.tick % 10 === 0) this.wants(); this.cable() }
     if (this.vans.length && this.tick % 10 === 0) this.freight()
-    if (this.tick % 6 === 0) this.walls(); if (big && this.tick % 8 === 0) this.board()
+    if (this.tick % 6 === 0) this.walls(); if (big && this.tick % 8 === 0) this.notice()
     for (const i of this.crowded) this.crowd[i] = 0; this.crowded = []; this.quest = 30; this.tries = 200; const L = [this.carriers, this.vans]; for (const M of L) for (const c of M) if (c.b >= 0 && c.st !== 'idle' && c.st !== 'ride' && !c.eta && this.crowd[c.b]!++ === 0) this.crowded.push(c.b)
     for (const M of L) for (const c of M) if (!big || c.b < 0 || this.hot[ckAt(xOf(c.b), yOf(c.b))]) { if (c.eta) this.wake(c); this.move(c) } else if (this.tick >= c.eta) this.glide(c)
   }
@@ -443,7 +457,7 @@ export class Sim {
   private handoff(c: Carrier) { const d = this.blds.get(c.dst)!; if (d.door === c.id) d.door = 0; const n = c.n; c.n = 0; c.t0n = 0; c.st = 'idle'; if (c.van) { d.inv[c.item] += n; c.src = c.dst = 0 } else { d.inc[c.item] -= n; this.receive(d, c.item, n) } }
   /** 佈告欄：哪裡有貨、哪裡缺貨，依區塊分好，送貨員只看附近 */
   private offers = new Map<number, [Bld, Item][]>(); private asks = new Map<number, Bld[]>()
-  private board() {
+  private notice() {
     this.offers.clear(); this.asks.clear(); const L = this.list('goods', () => [...this.blds.values()].filter((b) => b.kind !== 'house').map((b) => { const all = b.kind === 'hall' || b.kind === 'wonder' || dock(b); return { b, k: ckAt(b.x, b.y), out: b.kind === 'hall' || b.kind === 'wonder' ? [] : all ? [...ITEMS] : ITEMS.filter((i) => this.makes(b, i)), in: all ? [...ITEMS] : ITEMS.filter((i) => this.cap(b, i) > 0) } }))
     for (const q of L) { for (const it of q.out) if (this.extra(q.b, it) >= LOAD || (this.extra(q.b, it) > 0 && this.tick - q.b.last[it] >= 12 * TPS)) { const c = this.offers.get(q.k); if (c) c.push([q.b, it]); else this.offers.set(q.k, [[q.b, it]]) } for (const it of q.in) if (this.need(q.b, it) > 0) { const n = q.k * 16 + ITEMS.indexOf(it), c = this.asks.get(n); if (c) c.push(q.b); else this.asks.set(n, [q.b]) } }
   }
@@ -511,7 +525,7 @@ export class Sim {
   }
   private walls() {
     const big = this.big; for (const a of this.list('walls', () => [...this.blds.values()].filter((b) => b.kind !== 'house' && b.kind !== 'hall'))) { let rep = 1; if (big && !this.hot[ckAt(a.x, a.y)]) { if ((this.tick / 6 + a.id) % 10) continue; rep = 10 } const L = this.near(a); if (!L.length) continue
-      for (const it of ITEMS) for (let u = 0; u < rep; u++) { if (this.extra(a, it) < (this.owed(it) > 0 ? LOAD + 1 : 1)) break; let best: Bld | null = null, bs = 0; for (const b of L) { if (pass(a, b)) continue; const n = this.need(b, it); if (!n) continue; const s = (b.first ? 100 : 0) + (b.kind === 'hall' ? 0.1 : dock(b) || b.kind === 'wonder' ? 0.5 : 1 + n / this.cap(b, it)); if (s > bs) { bs = s; best = b } } if (!best) break; a.inv[it]--; this.receive(best, it, 1); if (rep === 1) this.ev.push({ t: 'wall', a: a.id, b: best.id, item: it }) } }
+      for (const it of ITEMS) for (let u = 0; u < rep; u++) { if (this.extra(a, it) < (this.owed(it) > 0 || this.rush(it) ? LOAD + 1 : 1)) break; let best: Bld | null = null, bs = 0; for (const b of L) { if (pass(a, b)) continue; const n = this.need(b, it); if (!n) continue; const s = (b.first ? 100 : 0) + (b.kind === 'hall' ? 0.1 : dock(b) || b.kind === 'wonder' ? 0.5 : 1 + n / this.cap(b, it)); if (s > bs) { bs = s; best = b } } if (!best) break; a.inv[it]--; this.receive(best, it, 1); if (rep === 1) this.ev.push({ t: 'wall', a: a.id, b: best.id, item: it }) } }
   }
 
   // ---------- 纜車 ----------
@@ -571,8 +585,8 @@ export class Sim {
     if (c.van) return this.haul(c); let bs = 0, S = null as Bld | null, T = null as Bld | null, I: Item = 'ore', A = 0
     const weigh = (s: Bld, it: Item, e: number, d1: number, t: Bld) => {
       if (t === s || t.kind === 'house' || pass(s, t)) return; const n = this.need(t, it); if (!n) return; const lot = LOAD + this.share(s, t), q = Math.min(lot, e, n); if (e < Math.min(LOAD, n) && it !== 'bike' && this.tick - s.last[it] < 12 * TPS) return
-      const d2 = this.dist(t, s); if (d2 > 60) return; const o = ORDERS[this.order]?.item === it && ORDERS[this.order]!.n - this.got - t.inc[it] > 0
-      const pr = (t.kind === 'hall' ? (it === 'bike' ? 2.2 : this.owed(it) > 0 ? 5 : o ? 1.5 : t.inv[it] + t.inc[it] < (it === 'tube' ? FLOOR_TUBES * 2 : HOUSE_INGOTS) ? 1.7 : 0.45) : dock(t) || t.kind === 'wonder' ? 1.4 : 1 + 1.5 * (1 - (t.inv[it] + t.inc[it]) / this.cap(t, it))) * (t.first ? 3 : 1) * this.eager(t), sc = (pr * q) / (d1 + d2 + 12); if (sc > bs) { bs = sc; S = s; T = t; I = it; A = q }
+      const d2 = this.dist(t, s); if (d2 > 60) return; const o = this.main?.item === it && this.main.n - this.got - t.inc[it] > 0, w = t.kind === 'hall' && this.board.need(it) - t.inc[it] > 0, up = this.board.first
+      const pr = (t.kind === 'hall' ? (it === 'bike' ? 2.2 : this.owed(it) > 0 ? 5 : this.rush(it) ? 4 : o ? (up ? 1 : 1.5) : w ? 1.2 : t.inv[it] + t.inc[it] < (it === 'tube' ? FLOOR_TUBES * 2 : HOUSE_INGOTS) ? 1.7 : 0.45) : dock(t) || t.kind === 'wonder' ? 1.4 : 1 + 1.5 * (1 - (t.inv[it] + t.inc[it]) / this.cap(t, it))) * (t.first ? 3 : 1) * this.eager(t), sc = (pr * q) / (d1 + d2 + 12); if (sc > bs) { bs = sc; S = s; T = t; I = it; A = q }
     }
     if (!this.big) for (const s of this.blds.values()) {
       if (s.kind === 'hall' || s.kind === 'house') continue; const d1 = this.steps(s.id, c.b); if (d1 === FAR) continue
@@ -583,7 +597,7 @@ export class Sim {
     }
     if (!S || !T) return false; S.res[I] += A; T.inc[I] += A; S.last[I] = this.tick; c.src = S.id; c.dst = T.id; c.item = I; c.t0n = A; c.n = 0; c.st = 'src'; return true
   }
-  speed(c: Carrier) { const n = this.crowd[c.b]!; return (c.van ? RIDE * 1.3 : c.bike ? RIDE : WALK) * this.pace(c) * (this.order > 2 ? 1.25 : 1) * (n > 2 ? Math.max(0.4, 2 / n) : 1) }
+  speed(c: Carrier) { const n = this.crowd[c.b]!; return (c.van ? RIDE * 1.3 : c.bike ? RIDE : WALK) * this.pace(c) * (this.order > 2 ? 1.25 : 1) * (this.board.brisk > 0 ? BRISK : 1) * (n > 2 ? Math.max(0.4, 2 / n) : 1) }
   private move(c: Carrier) {
     if (c.st === 'ride') return; if (c.a < 0) { if ((this.tick + c.id) % 20 === 0) this.toHome(c); return }
     if (c.st === 'idle' || c.st === 'home') { if ((this.tick + c.id) % 8 === 0) { const h = this.base(c); if (!this.cross(c) && !this.job(c) && c.st === 'idle' && this.blds.has(h) && this.steps(h, c.b, this.big) > 0 && this.steps(h, c.b, this.big) < FAR) c.st = 'home' } if (c.st === 'idle') return }
@@ -597,14 +611,14 @@ export class Sim {
 
   // ---------- 存檔 ----------
   save(): Save {
-    return { ver: VER, tier: this.tier, ...(this.kept.size ? { kept: [...this.kept] } : {}), cabins: this.cabins, lines: this.lines.map((l) => [l.a, l.b]), tick: this.tick, seed: this.geo.seed, home: this.geo.home, size: this.geo.size, ...(this.geo.bio === 'green' ? {} : { bio: this.geo.bio }), ...(this.phase ? { phase: this.phase } : {}), open: [...this.open], road: [...this.paved].sort((a, b) => a - b), order: this.order, got: this.got, riders: this.riders, made: { ...this.made }, zones: this.zones(true).map(({ id, use, name, policy, ids }) => ({ id, use, name, policy, ids })), zseq: this.zseq, fuses: this.plants.map((g) => ({ r: g.recipe, ids: g.ids })), seq: this.seq, carriers: this.carriers.map((c) => ({ home: c.home, bike: c.bike, v: c.v, ...(c.post ? { post: c.post } : {}) })),
+    return { ver: VER, tier: this.tier, ...(this.kept.size ? { kept: [...this.kept] } : {}), board: this.board.save(), cabins: this.cabins, lines: this.lines.map((l) => [l.a, l.b]), tick: this.tick, seed: this.geo.seed, home: this.geo.home, size: this.geo.size, ...(this.geo.bio === 'green' ? {} : { bio: this.geo.bio }), ...(this.phase ? { phase: this.phase } : {}), open: [...this.open], road: [...this.paved].sort((a, b) => a - b), order: this.order, got: this.got, riders: this.riders, made: { ...this.made }, zones: this.zones(true).map(({ id, use, name, policy, ids }) => ({ id, use, name, policy, ids })), zseq: this.zseq, fuses: this.plants.map((g) => ({ r: g.recipe, ids: g.ids })), seq: this.seq, carriers: this.carriers.map((c) => ({ home: c.home, bike: c.bike, v: c.v, ...(c.post ? { post: c.post } : {}) })),
       blds: [...this.blds.values()].map((b) => { const inv = { ...b.inv }; for (const c of this.carriers) if (c.src === b.id && c.n) inv[c.item] += c.n; for (let f = 0; f < b.floors.length; f++) if (b.work[f]!.on) for (const [i, q] of DEFS[b.floors[f]!].in) inv[i] += q; const up = { ...b.up }; if (b.kind === 'depot') for (const c of this.vans) if (c.src === b.id && c.t0n) up[c.item] += c.t0n; for (const l of this.lines) for (const c of l.cabs) if (c.n && (c.p < 0.5 ? l.a : l.b) === b.id) up[c.item] += c.n; return { id: b.id, kind: b.kind, up, x: b.x, y: b.y, floors: [...b.floors], inv, first: b.first, v: b.v, rot: b.rot, solo: b.solo } }) }
   }
   static load(raw: Save): Sim {
     const o = migrate(raw); if (!Array.isArray(o.blds) || o.blds[0]?.kind !== 'hall') throw new Error('bad save'); const s = new Sim(new Geo(o.seed ?? 7, o.home !== false, o.size ?? 8, o.bio)); s.phase = o.phase ?? 0; s.tier = o.tier ?? 1; s.kept = new Set(o.kept ?? []); for (const k of o.open ?? []) s.open.add(k); for (const i of o.road) if (s.geo.inside(xOf(i), yOf(i))) s.pave(i, 1)
     for (const q of o.blds) { if (!DEFS[q.kind]) throw new Error('unknown building'); const b = s.add(q.kind, q.x, q.y, q.id); b.floors = q.floors.slice(0, MAXF); b.work = b.floors.map(newWork); b.inv = { ...bag(), ...q.inv }; b.up = { ...bag(), ...q.up }; b.first = q.first; b.v = q.v; b.rot = (q.rot ?? 0) & 3; b.solo = !!q.solo }
     s.regroup([...s.blds.keys()]); for (const f of o.fuses ?? []) { const r = fuseOf(f.r), L = f.ids.map((i) => s.blds.get(i)); if (r && L.every((b) => b) && fits(r, L as Bld[], s.land)) s.weld(r, f.ids, false) }
-    s.cabins = o.cabins ?? 0; for (const [a, b] of o.lines ?? []) { const A = s.blds.get(a), B = s.blds.get(b); if (A?.kind === 'station' && B?.kind === 'station') s.lines.push({ a, b, len: Math.hypot(A.x - B.x, A.y - B.y), cabs: [] }) } s.wire(); s.seq = o.seq; s.tick = o.tick; s.order = o.order; s.got = o.got; s.riders = o.riders; s.made = { ...bag(), ...o.made }; s.zoneL = (o.zones ?? []).map((z) => ({ ...z, mark: 0 })); s.zseq = o.zseq ?? 1; s.touch(); s.zones(true); s.ev = []; for (const c of o.carriers) if (s.blds.has(c.home)) s.spawn(c.home, c.bike, c.v, c.post && s.lines.some((l) => l.b === c.post) ? c.post : 0); return s
+    s.cabins = o.cabins ?? 0; for (const [a, b] of o.lines ?? []) { const A = s.blds.get(a), B = s.blds.get(b); if (A?.kind === 'station' && B?.kind === 'station') s.lines.push({ a, b, len: Math.hypot(A.x - B.x, A.y - B.y), cabs: [] }) } s.wire(); s.seq = o.seq; s.tick = o.tick; s.order = o.order; s.got = o.got; s.riders = o.riders; s.made = { ...bag(), ...o.made }; s.zoneL = (o.zones ?? []).map((z) => ({ ...z, mark: 0 })); s.zseq = o.zseq ?? 1; s.touch(); s.zones(true); s.ev = []; for (const c of o.carriers) if (s.blds.has(c.home)) s.spawn(c.home, c.bike, c.v, c.post && s.lines.some((l) => l.b === c.post) ? c.post : 0); s.board.load(o.board); return s
   }
   why(w: Work, b: Bld): Msg { const j = w.st === 2 ? this.jam(b) : null; return w.st === 0 ? msg('w.run') : j?.k === 'store' ? msg('w.store', { i: `@i.${j.i}`, a: this.stock[j.i], b: this.store(j.i) }) : j ? msg('w.sated') : w.st === 2 ? msg('w.full') : w.miss ? msg('w.miss', { i: `@i.${w.miss}` }) : msg('w.wait') }
 }

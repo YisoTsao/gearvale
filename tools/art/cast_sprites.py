@@ -14,13 +14,14 @@ def lamp_(loc,e,size,col,at=(0,0,.7)):
     L=bpy.data.lights.new('a','AREA'); L.energy=e; L.size=size; L.color=col; o=bpy.data.objects.new('a',L); o.location=loc; o.rotation_euler=(Vector(loc)-Vector(at)).to_track_quat('Z','Y').to_euler(); sc.collection.objects.link(o); return o
 def light(rot,e,col,sky,sk): SUN.rotation_euler=Vector(rot).to_track_quat('Z','Y').to_euler(); SUN.data.energy=e; SUN.data.color=col; BG.inputs[0].default_value=(*sky,1); BG.inputs[1].default_value=sk
 # 手的位置（手肘、手掌）
-POSE=dict(wen=(((-.0,-.105),(.085,-.13,.075)),((.035,-.085),(.12,.0,.14))),di=(((.02,-.1),(.11,-.05,.06)),((.0,-.1),(.05,-.19))),shi=(((-.03,-.095),(.02,-.17,.09)),((-.03,-.095),(.02,-.17,.09))),ling=(((.0,-.1),(.05,-.18)),((.02,.03),(.03,.17,.2))))
+POSE=dict(wen=(((-.0,-.105),(.085,-.13,.075)),((.035,-.085),(.12,.0,.14))),di=(((.02,-.1),(.11,-.05,.06)),((.0,-.1),(.05,-.19))),shi=(((-.03,-.095),(.02,-.17,.09)),((-.03,-.095),(.02,-.17,.09))),ling=(((.0,-.1),(.05,-.18)),((.02,.03),(.03,.17,.2))),shang=(((-.0,-.105),(.085,-.13,.075)),((.0,-.1),(.05,-.19))))
 def body(b,n,f=8,look=0,arms=None,x=0):
     """站著的角色，兩手各有姿勢"""
     p=C.CAST[n]; L,_,up=PP.gait(f); z=.335+up; PP.leg(b,x,-1,z,*L[0],p); PP.leg(b,x,1,z,*L[1],p); PP.torso(b,x,z,p,0); H_=[PP.arm(b,x,z,v,a,p,0) for v,a in zip((-1,1),arms or POSE[n])]; C.head(b,(x,0,z+.352),p,look); return H_
 def tools(b,n,hand):
     a,c=hand
     if n=='wen': b.box(a.x+.03,a.y+.02,a.z-.02,.012,.13,.09,'paper',.003,rot=.2); b.sph(a.x+.04,a.y+.02,a.z+.025,.014,'wax',(.5,1,1),ico=2); b.tube([(.1,.05,.45),(.11,.0,.42),(.1,-.05,.45)],.004,'brass',5)
+    if n=='shang': b.box(a.x+.03,a.y+.02,a.z+.0,.11,.12,.09,'wood',.008); [b.sph(a.x+.03+u,a.y+.02+v,a.z+.055,.028,m,ico=2) for u,v,m in((-.025,-.03,'red'),(.025,.0,'must'),(-.02,.035,'mint'))]
     if n=='di': b.cyl(a.x+.035,a.y+.015,a.z+.02,.05,.028,'brass','X',seg=26,bev=.005); b.cyl(a.x+.052,a.y+.015,a.z+.02,.041,.006,'white','X',seg=26,bev=0); [b.box(a.x+.057,a.y+.015+u,a.z+.02+w,.003,.006+abs(u)*2,.006+w*2,'ink',0) for u,w in((0,.008),(.01,.0))]
     if n=='shi': X0=b.X.copy(); b.X=X0@Matrix.Translation((c.x+.0,c.y+.03,c.z-.05))@Matrix.Rotation(-.2,4,'X'); b.tube([(0,0,-.17),(0,0,.42)],.014,'timber',8); b.tube([(-.13,0,.36),(-.05,0,.41),(.05,0,.41),(.13,0,.36)],.016,'steelD',7); b.X=X0
 def face(n):
@@ -49,7 +50,7 @@ def do_map():
         for f in range(9):
             if ONE and not nm.startswith(ONE): continue
             me=fn(f); [shot([put(me,0,0,0,d*PI/2)],f'{nm}_{d}{f}',int(w*K),int(h*K),.12,up,PPU*K) for d in range(4)]
-    for n in('wen','di','shi'):
+    for n in('wen','di','shi','shang'):
         if ONE and n!=ONE: continue
         for f in(8,9): shot([put(stand(n,f),0,0,0,-PI/4+(.35 if n!='shi' else -.35),1.1)],f's_{n}{f}',int(150*K),int(150*K),.12,.36,PPU*K)
     json.dump({k:v+[K] for k,v in meta.items()},open(OUTC+f'meta{ONE}.json','w'))

@@ -34,7 +34,7 @@ export function Ready() { ui((q) => q.rev); const sel = ui((q) => q.sel); return
 /** 委託都完成後，左上角改放升下一級的目標 */
 export function Goals({ open }: { open: boolean }) {
   const w = game.world, G = w.goals(), n = w.home.tier, end = w.phase >= WONDER.length, F = w.fee().map(([i, m]) => Math.min(1, w.home.stock[i] / m)), all = [...G.map((q) => q.now / q.goal), ...F]
-  return <button className="p goal" onClick={() => ui.setState({ orderOpen: !open })} aria-expanded={open}><b><span className="ot">{t(townKey(n))}</span><em>{n}/{MAXT}</em></b><i className="bar"><i style={{ width: `${end ? 100 : (all.reduce((a, b) => a + b, 0) / Math.max(1, all.length)) * 100}%` }} /></i>
+  return <button className="p goal" onClick={() => ui.setState({ orderOpen: !open, job: '' })} aria-expanded={open}><b><span className="ot">{t(townKey(n))}</span><em>{n}/{MAXT}</em></b><i className="bar"><i style={{ width: `${end ? 100 : (all.reduce((a, b) => a + b, 0) / Math.max(1, all.length)) * 100}%` }} /></i>
     {open && <><small className="say">{end ? t('r.max') : n < MAXT ? t('h.next', { n: n + 1, s: `@${townKey(n + 1)}` }) : t('o.world')}</small>{!end && <><Needs />{F.length > 0 && <Mats />}</>}</>}</button>
 }
 /** 升級完的橫幅 */

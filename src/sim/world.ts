@@ -153,7 +153,7 @@ export class World {
     for (const k of ['ingot', 'tube'] as const) if (L.c.sim.stock[k] < SETTLE[k]) return msg('e.settle', { c: `@v.${L.c.id}`, i: `@i.${k}`, a: L.c.sim.stock[k], b: SETTLE[k] }); return null
   }
   startCity(to: CityId): Msg | null { const e = this.canSettle(to); if (e) return e; const { c, b } = this.launch(to)!, mode = b.kind as Port, t = legs(mode, c.id, to); for (const k of ['ingot', 'tube'] as const) c.sim.stock[k] -= SETTLE[k]; this.ship({ id: this.seq++, route: 0, mode, from: c.id, to, item: 'ingot', n: 0, go: this.tick, at: this.tick + t, end: this.tick + t + LEAVE, done: false, settle: { ...SETTLE } }); return null }
-  private settle(id: CityId, g: { ingot: number; tube: number }) { const q = CITIES[id], s = Sim.fresh(new Geo(q.seed, false, 8, q.bio)); s.order = OPEN_WILD; s.tier = this.home.tier; s.hall.inv = { ...bag(), ...g }; this.cities.push({ id, sim: s }); this.chill(); this.rules(); this.ev.push({ t: 'city', id }) }
+  private settle(id: CityId, g: { ingot: number; tube: number }) { const q = CITIES[id], s = Sim.fresh(new Geo(q.seed, false, 8, q.bio)); s.order = OPEN_WILD; s.tier = this.home.tier; s.board.clock = this.home.board.clock; s.hall.inv = { ...bag(), ...g }; this.cities.push({ id, sim: s }); this.chill(); this.rules(); this.ev.push({ t: 'city', id }) }
 
   // ---------- 發展階段、專精、世界工程 ----------
   /** 鎮公所升到下一級要達成的條件；k 是文字的 key。第 9 級之後剩下世界工程 */
