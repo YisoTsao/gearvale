@@ -176,7 +176,7 @@ export class Scene {
     for (const i of mine) { const x = xOf(i), y = yOf(i), h = (((x * 7 + y * 11 + 500) % 9) + 9) % 9, zn = zc.get(i), lush = zn && policyOf(zn.policy).lush; if (h > (lush ? 6 : zn ? 4 : 3) || (x * 2 + y * 3) % 5 === 0) continue; const L = ([[0, -1], [1, 0], [0, 1], [-1, 0]] as const).filter(([dx, dy]) => { const j = idx(x + dx, y + dy); return this.geo.inside(x + dx, y + dy) && !s.walk(j) && !s.occ[j] && !this.geo.fix[j] }), d = L[(x + y + 80) % (L.length || 1)]; if (d) put(zn && (h > 2 || h === 1) ? (h > 4 ? (h === 5 ? 'prop_0' : 'prop_3') : `zd_${zn.use}`) : `prop_${Math.min(h, 3)}`, x + 0.5 + d[0] * 0.72, y + 0.5 + d[1] * 0.72) }
     if (s.order > 1) for (const [x, y] of [[15.45, 16.5], [24.55, 16.5], [15.45, 21.5], [24.55, 21.5]] as const) put('prop_3', x, y)
     if (s.order > 3) for (const [x, y] of [[18.2, 21.6], [21.8, 21.6], [18.2, 16.4], [21.8, 16.4]] as const) put('prop_0', x, y)
-    if (s.order > 2) for (const [x, y, k] of [[16.4, 19.9, 0], [16.4, 18.3, 1], [22.9, 18.4, 2], [22.9, 20.0, 0]] as const) put(`stall_${k}`, x, y)
+    if (s.order > 2) for (const [x, y, k] of [[16.4, 18.3, 1], [22.9, 18.4, 2]] as const) put(`stall_${k}`, x, y)
     this.flags.clear(); if (s.order > 4) { const P = [[15.3, 16.6], [24.6, 16.6], [24.6, 21.6], [15.3, 21.6]] as const; for (const [x, y] of P) put('pole', x, y); const cs = [0xdb4f3f, 0xf0ae3c, 0x2f7168, 0x4f7fa8]; const line = (a: readonly [number, number], b: readonly [number, number]) => { const n = 14; let q = this.px(...a, 2.15); for (let k = 1; k <= n; k++) { const t = k / n, r = this.px(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 2.15 - 1.6 * t * (1 - t)); this.flags.moveTo(...q).lineTo(...r).stroke({ width: 1.2, color: 0xfff9ea }); this.flags.poly([q[0], q[1], r[0], r[1], (q[0] + r[0]) / 2, (q[1] + r[1]) / 2 + 13]).fill(cs[k % 4]!); q = r } }; line(P[0], P[1]); line(P[1], P[2]); line(P[2], P[3]); line(P[3], P[0]); line(P[0], P[2]); line(P[1], P[3]) }
     this.people(); this.drawOver(); this.cables(); this.perf.build = performance.now() - t0
   }
@@ -338,9 +338,49 @@ export class Scene {
       if (w.s.texture !== a.t) { w.s.texture = a.t; w.s.anchor.set(a.ax, a.ay) } w.s.visible = this.cam.z > 0.4
     }
   }
+  private stall = new Graphics()
+  private bench = new Graphics()
+  private cyclist = new Sprite()
+  private parcel = new Graphics()
+  private valleyCorner() {
+    const s = this.sim, v = s.valley
+    const { stall, bench, cyclist, parcel } = this
+    if (!stall.parent) {
+      this.objs.addChild(stall, bench, cyclist, parcel)
+      for (const g of [stall, bench]) {
+        const market = g === stall
+        g.ellipse(0,0,41,15).fill({color:0x362539,alpha:0.22})
+        for (const x of [-28,24]) g.rect(x,-48,4,46).fill(0x704433)
+        g.poly([-32,-14,0,-25,32,-14,32,-4,0,8,-32,-4]).fill(0x99532d)
+        g.poly([-32,-14,0,-25,32,-14,0,-2]).fill(0xf5bd72)
+        for(let i=0;i<7;i++){
+          const x=-35+i*10
+          g.poly([x,-43,x+8,-61,x+18,-61,x+10,-43]).fill(i%2?0xffedba:market?0xc95036:0x286b77)
+          g.roundRect(x,-44,10,8,3).fill(i%2?0xf7d597:market?0xa83925:0x174957)
+        }
+        if (market) for(let i=0;i<12;i++) g.circle(i%6*8-20,-14-Math.floor(i/6)*6,4).fill([0x92bb3d,0xed6f28,0xd54229][i%3]!)
+        else for(const x of [-14,14]) g.circle(x,-19,11).stroke({width:4,color:0x293949}).circle(x,-19,3).fill(0xe9b340)
+      }
+      parcel.roundRect(-9,-10,18,14,2).fill(0xbd6536).rect(-2,-10,4,14).fill(0xffda86)
+    }
+    stall.visible = s.geo.home && v.market
+    bench.visible = s.geo.home && v.repair
+    stall.position.set(...this.px(16.5,20.5)); stall.zIndex = -4
+    bench.position.set(...this.px(22.5,20.5)); bench.zIndex = 2
+    cyclist.visible = parcel.visible = s.geo.home && !v.waiting && (v.leg === 'out' || v.leg === 'back' || v.leg === 'service')
+    if (!cyclist.visible) return
+    const p = v.progress
+    const x = 16 + 7*(v.leg === 'back' ? 1-p : v.leg === 'service' ? Math.abs(2*p-1) : p)
+    const [u,w] = this.px(x,17.5)
+    const a = this.spr[`lcyc_${v.leg==='back'||v.leg==='service'&&p<0.5?2:0}${this.lowMotion?8:Math.floor(s.tick/2)%8}`]!
+    cyclist.texture=a.t; cyclist.anchor.set(a.ax,a.ay); cyclist.scale.set(a.k*1.08)
+    cyclist.position.set(u,w); parcel.position.set(u-13,w-20)
+    cyclist.zIndex=x-17.5; parcel.zIndex=cyclist.zIndex+0.01
+  }
   private carriers(dt: number) {
+    this.valleyCorner()
     const s = this.sim, now = ++this.beat, show = (c: Carrier) => {
-      if (c.b < 0 || this.far || !this.near.has(ckAt(xOf(c.b), yOf(c.b)))) return
+      if (s.valley.holds(c) || c.b < 0 || this.far || !this.near.has(ckAt(xOf(c.b), yOf(c.b)))) return
       let v = this.cv.get(c.id); if (!v) { v = { seen: now, c: new Container(), body: new Sprite(), it: new Sprite(), x: -999, y: 0, t: 0 }; v.it.anchor.set(0.5); v.it.scale.set(0.21); v.c.addChild(v.body, v.it); this.objs.addChild(v.c); this.cv.set(c.id, v) }
       v.seen = now; const base = s.blds.get(s.base(c)), home = c.st === 'idle' && c.a >= 0 && !!base && s.access(base).includes(c.a); v.c.visible = c.a >= 0 && c.st !== 'ride' && !home; if (!v.c.visible) { v.x = -999; if (c.id === this.lead) this.lead = -1; return } if (v.x < -900 && this.lead < 0 && this.geo.home && !c.van) this.lead = c.id
       const ax = xOf(c.a), ay = yOf(c.a), busy = c.wait || c.st === 'load' || c.st === 'unload' || c.st === 'idle', q = busy ? ((c.id % 5) - 2) * 0.15 : 0, tx = ax + ((xOf(c.b)) - ax) * c.p + 0.5 + DY[c.d]! * 0.2 + DX[c.d]! * q, ty = ay + ((yOf(c.b)) - ay) * c.p + 0.5 - DX[c.d]! * 0.2 + DY[c.d]! * q

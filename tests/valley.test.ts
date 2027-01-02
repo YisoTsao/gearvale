@@ -44,7 +44,7 @@ for (const cargo of ['market','repair'] as const) test('valley round trip '+carg
   s.valley.auto=true
   advance(1250)
   assert.equal(s.valley.runs,1)
-  assert.equal(s.valley.food,cargo==='market'?2:0)
+  assert.equal(s.valley.food,cargo==='market'?3:0)
   assert.equal(Sim.load(s.save()).valley.ticket?.cargo,cargo)
   s.valley.auto=false
   advance(1250)
@@ -56,4 +56,22 @@ for (const cargo of ['market','repair'] as const) test('valley round trip '+carg
   advance(410)
   assert.ok(s.valley.market && s.valley.repair)
   assert.equal(s.valley.exported,4)
+})
+
+import { valleyTrial } from '../src/sim/trial'
+test('trial can run without writing a save and stops before overfilling', () => {
+  const s = valleyTrial()
+  assert.ok(s.valley.depart(s,'hill'))
+  const advance = (n:number) => { for(let i=0;i<n;i++) s.step() }
+  advance(420)
+  assert.ok(s.valley.take('market'))
+  advance(420)
+  s.valley.auto = true
+  s.stock.food = s.store('food')
+  advance(100)
+  assert.equal(s.valley.runs,0)
+  s.stock.food -= 2
+  advance(850)
+  assert.equal(s.valley.runs,1)
+  assert.equal(s.stock.food,s.store('food'))
 })

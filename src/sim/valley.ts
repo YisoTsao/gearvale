@@ -51,6 +51,7 @@ export class Valley {
     if (this.leg === 'ready') {
       this.driver = undefined
       if (!this.auto || !this.cargo || s.tick % TPS) return
+      if (this.market && s.stock.food + s.hall.inc.food + this.rack > s.store('food')) return
       const b = this.station(s)
       if (!b) return
       this.shop = b.id
@@ -76,12 +77,31 @@ export class Valley {
     if (this.leg === 'back' && this.cargo) this[this.cargo] = true
     if (this.leg === 'service' && this.cargo) {
       this.runs++
-      if (this.market) this.food += 2
+      if (this.market) {
+        const qty = this.rack
+        if (s.stock.food + s.hall.inc.food + qty > s.store('food')) {
+          this.runs--
+          this.driver = undefined
+          this.leg = 'ready'
+          this.left = 0
+          return
+        }
+        s.stock.food += qty
+        this.food += qty
+        s.ev.push({t:'got',item:'food',n:qty})
+      }
       this.ticket ??= { shop: b.id, road: this.route, tick: s.tick, cargo: this.market ? 'market' : 'repair' }
     }
     this.driver = undefined
     this.leg = 'ready'
   }
   holds(c: Carrier) { return this.driver === c }
+  get progress() {
+    if (this.leg === 'ready') return 0
+    if (this.leg === 'choose') return 1
+    const seconds = this.route === 'bank' ? 30 : 20
+    const duration = this.leg === 'service' ? 2*seconds - (this.repair ? 10 : 0) : seconds
+    return Math.max(0, 1-this.left/(TPS*duration))
+  }
   get waiting() { return !this.driver && this.leg !== 'ready' && this.leg !== 'choose' }
 }

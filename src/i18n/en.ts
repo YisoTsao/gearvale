@@ -1,6 +1,10 @@
 import type { Key } from './zh'
 /** English dictionary. Building names are capitalised everywhere. */
 export const en: Record<Key, string> = {
+  'v6.demo': "Trial · no saves. Refresh to replay.",
+  'v6.full': "Food storage full. Waiting to unload.",
+  'v6.test': "Trial run 1 / 2",
+  'v6.regular': "Trial complete · regular service",
   'v6.link': "{n} tiles to town network",
   'v6.local': "{n} tiles · still isolated",
   'v6.done': "Connected to the plaza",
@@ -11,7 +15,7 @@ export const en: Record<Key, string> = {
   'v6.trailer': "Trailer · 3 slots, river only",
   'v6.bank': "River · 30s",
   'v6.hill': "Slope · 20s",
-  'v6.market': "Market · deliver two crates per run",
+  'v6.market': "Market · 2 or 3 crates per run by rack",
   'v6.repair': "Workshop · save 10s per run",
   'v6.choose': "Parts delivered. Pick one load and return later for the other.",
   'v6.auto': "Let Ling take over scheduled deliveries",

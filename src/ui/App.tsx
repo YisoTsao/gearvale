@@ -204,7 +204,7 @@ function Debug() { const on = ui((q) => q.debug); ui((q) => q.rev); return on ? 
 /** 示範小鎮才有的按鈕：直接跳到晚上或白天 */
 const Dusk = () => <div className="fines"><button className="p" onClick={() => game.scene.dusk()}>{t('fx.night')}</button></div>
 function Departure() {
-  const [open, show] = useState(false)
+  const [open, show] = useState(game.trial)
   const s = game.sim, v = s.valley
   if (!s.geo.home || s.order < 3) return null
   const update = () => { game.bump(); void game.save() }
@@ -212,9 +212,16 @@ function Departure() {
   const station = open && v.station(s)
   const ready = station && bikes && s.stock.tube >= 2
   return <div style={{pointerEvents:'auto'}}>
-    <button className="p" aria-expanded={open} onClick={() => show(!open)}>{t(open ? 'v6.close' : 'v6.title')} {v.ticket ? '✓' : v.leg === 'choose' ? '!' : ''}</button>
+    <button className="p" aria-expanded={open} onClick={() => show(!open)}>{t(open ? 'v6.close' : 'v6.title')} {v.leg === 'choose' ? '!' : v.leg !== 'ready' ? Math.ceil(v.left/20) : v.ticket ? '✓' : ''}</button>
     {open && <section className="p" style={{position:'fixed',top:'16%',left:'50%',transform:'translateX(-50%)',width:'min(360px,90vw)',maxHeight:'66dvh',overflowY:'auto',display:'grid',gap:8,padding:16,whiteSpace:'normal',background:'#fff4d9',color:'#423221',zIndex:20}}>
-      <strong>{t('v6.title')}</strong>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+        <strong>{t('v6.title')}</strong>
+        <button className="p" onClick={() => show(false)}>{t('v6.close')}</button>
+      </div>
+      {game.trial && <small>{t('v6.demo')}</small>}
+      {v.leg !== 'ready' && <progress style={{width:'100%',accentColor:'#287a68'}} value={v.progress} max={1}/>}
+      {v.leg === 'ready' && v.auto && v.market && s.stock.food+s.hall.inc.food+v.rack>s.store('food') && <span>{t('v6.full')}</span>}
+      {v.runs > 0 && <span>{t(v.runs >= 2 ? 'v6.regular' : 'v6.test')}</span>}
       {v.ticket && <button className="p" onClick={() => {show(false); game.focus(s.blds.has(v.ticket!.shop) ? v.ticket!.shop : s.hall.id)}}>
         {t('v6.ticket',{n:v.runs,f:v.food})} · {t(v.ticket.road === 'bank' ? 'v6.bank' : 'v6.hill')}
       </button>}
