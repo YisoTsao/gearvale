@@ -31,7 +31,8 @@ export type CState = 'idle' | 'src' | 'load' | 'dst' | 'unload' | 'home' | 'boar
 /** post：派駐的對岸纜車站，0 是住家這一岸；board 在站裡等車廂，ride 在車廂上 */
 export interface Carrier { id: number; home: number; post: number; bike: boolean; a: number; b: number; p: number; d: number; st: CState; src: number; dst: number; item: Item; n: number; t0n: number; t: number; wait: boolean; v: number; /** 貨運站的貨車：屬於哪一站，0 是送貨員 */ van: number; /** 視野外用：什麼時候走到 */ eta: number }
 export type Ev = { t: 'wall'; a: number; b: number; item: Item } | { t: 'order'; i: number } | { t: 'bike'; c: number } | { t: 'cab'; line: number } | { t: 'got'; item: Item; n: number } | { t: 'zone'; id: number; up: boolean; use?: Use; name?: string } | { t: 'news'; m: Msg; good: boolean } | { t: 'mark'; m: MarkId; g: Gift } | { t: 'folk' }
-export interface Save { ver: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; /** 鎮公所等級 */ tier?: number; /** 改版前就蓋過的種類 */ kept?: Kind[]; /** 支線訂單、事件和日夜的時鐘；舊存檔沒有就從頭開始 */ board?: SavedBoard; /** 居民的幸福度和送貨的先後；舊存檔沒有就從 0 開始 */ folk?: SavedFolk; /** 沙盒擺的裝飾 */ decor?: [number, Decor][]; /** 自由沙盒開著 */ free?: boolean; /** 完成的成就；舊存檔沒有就在讀檔時補上 */ feats?: Partial<Record<FeatId, Feat>>; /** 地貌；沒寫是綠地 */ bio?: Bio; /** 世界工程完成了幾期 */ phase?: number; /** 其他城市、航線和運送單（world.ts） */ world?: SavedWorld; zones?: SavedZone[]; zseq?: number; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
+import { Valley } from './valley'
+export interface Save { valley?: ReturnType<Valley['save']>; ver: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10; /** 鎮公所等級 */ tier?: number; /** 改版前就蓋過的種類 */ kept?: Kind[]; /** 支線訂單、事件和日夜的時鐘；舊存檔沒有就從頭開始 */ board?: SavedBoard; /** 居民的幸福度和送貨的先後；舊存檔沒有就從 0 開始 */ folk?: SavedFolk; /** 沙盒擺的裝飾 */ decor?: [number, Decor][]; /** 自由沙盒開著 */ free?: boolean; /** 完成的成就；舊存檔沒有就在讀檔時補上 */ feats?: Partial<Record<FeatId, Feat>>; /** 地貌；沒寫是綠地 */ bio?: Bio; /** 世界工程完成了幾期 */ phase?: number; /** 其他城市、航線和運送單（world.ts） */ world?: SavedWorld; zones?: SavedZone[]; zseq?: number; seed?: number; home?: boolean; size?: number; /** 開墾過的區塊 */ open?: number[]; fuses?: { r: string; ids: number[] }[]; cabins?: number; lines?: [number, number][]; tick: number; road: number[]; blds: { id: number; kind: Kind; x: number; y: number; floors: FloorKind[]; inv: Bag; first: boolean; v: number; up?: Bag; rot?: number; solo?: boolean }[]; carriers: { home: number; bike: boolean; v: number; post?: number }[]; order: number; got: number; riders: number; made: Bag; seq: number; set?: Record<string, unknown> }
 /** 前幾個委託算教學 */
 export const LEARN = 3
 const NIL = new Uint16Array(0), sum = (L: ArrayLike<number>) => { let n = 0; for (let k = 0; k < L.length; k++) n += L[k]!; return n }
@@ -41,7 +42,7 @@ export const inCap = (k: Craft, q: number) => Math.max(8, Math.ceil(DEFS[k].rate
 export const outCap = (k: Craft) => Math.max(6, Math.ceil(DEFS[k].rate * 0.7))
 
 /** 目前的存檔版本。改格式時加 1，並在 MIGRATE 補上從前一版轉過來的步驟 */
-export const VER = 9
+export const VER = 10
 /** 舊存檔的進度等於第幾級：已經做到的、蓋好的都要算進去 */
 function earned(o: Save): number {
   if (o.order >= 9) return 3 + Math.max(1, (o.world as { stage?: number } | undefined)?.stage ?? 1); if (o.order >= 6) return 3; let n = o.order >= 3 ? 2 : 1
@@ -55,6 +56,7 @@ const MIGRATE: Record<number, (o: Save) => Save> = {
   5: (o) => ({ ...o, ver: 6, road: o.road.map((q) => idx((q % 74) - 34, (q / 74) | 0)), seed: 7, home: true, open: [] }), // 世界變大：街道換成新的格子編號，加入地形種子和開墾過的區塊
   6: (o) => ({ ...o, ver: 7, zones: [], zseq: 1 }), // 加入分區的名稱與政策
   7: (o) => ({ ...o, ver: 8 }), // 加入其他城市；沒有就是只有起始的小鎮
+  9: (o) => ({ ...o, ver: 10, valley: new Valley().save() }),
   8: (o) => ({ ...o, ver: 9, tier: earned(o), kept: [...new Set(o.blds.map((b) => b.kind))].filter((k) => needOf(k) > earned(o)) }), // 加入鎮公所等級：依進度換算，已經蓋好的東西全部照常
 }
 export function migrate(o: Save): Save { if (!o || typeof o.ver !== 'number') throw new Error('bad save'); let q = o; while (q.ver !== VER) { const f = MIGRATE[q.ver]; if (!f) throw new Error(`save version ${q.ver}`); q = f(q) } return q }
@@ -80,6 +82,12 @@ const RINGS = new Map<number, number[]>()
 const ringOf = (k: number, r: number): number[] => { const q = k * 4 + r, c = RINGS.get(q); if (c) return c; const L: number[] = [], x = k % CW, y = (k / CW) | 0; for (let d = 0; d <= r; d++) for (let j = -d; j <= d; j++) for (let i = -d; i <= d; i++) if (Math.max(Math.abs(i), Math.abs(j)) === d && x + i >= 0 && x + i < CW && y + j >= 0 && (y + j) * CW < CN) L.push((y + j) * CW + x + i); RINGS.set(q, L); return L }
 
 export class Sim {
+  valley = new Valley()
+  townRoad(path: number[]) {
+    const town = new Set(this.access(this.hall).map(i => this.net(i)))
+    return path.some(i => this.walk(i) && town.has(this.net(i)) ||
+      STEP.some(d => this.walk(i + d) && town.has(this.net(i + d))))
+  }
   readonly geo: Geo; constructor(geo = new Geo()) { this.geo = geo }
   // ---------- 給世界地圖用（world.ts） ----------
   /** 沒在看的城市：全部用簡化模擬 */ cold = false; /** 還不能蓋的東西和原因 */ gate: Partial<Record<Kind, Msg>> = {}; /** 這座城市專精的用途，那種分區再多一成 */ focus: Use | null = null; /** 世界工程這一期還要的材料，和完成了幾期 */ task: Partial<Bag> | null = null; phase = 0
@@ -423,13 +431,13 @@ export class Sim {
 
   // ---------- 每步 ----------
   step() {
-    this.tick++; this.settle(); this.board.step(); this.folk.step(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of [...this.hist, ...this.useH, ...this.runH, ...this.fullH, ...this.lackH.values(), this.busyH, this.seenH]) h[k] = 0 } if (!this.cold && this.tick % TPS === 0) this.sample()
+    this.tick++; this.settle(); this.valley.step(this); this.board.step(); this.folk.step(); if (this.zoneAt !== this.topo && this.tick % 20 === 0) this.zones(true); if (this.tick % (5 * TPS) === 0) { const k = (this.tick / (5 * TPS)) % 12; for (const h of [...this.hist, ...this.useH, ...this.runH, ...this.fullH, ...this.lackH.values(), this.busyH, this.seenH]) h[k] = 0 } if (!this.cold && this.tick % TPS === 0) this.sample()
     const big = this.big; for (const b of this.shops()) if (!big || this.hot[ckAt(b.x, b.y)]) this.work(b); else if ((this.tick + b.id) % 20 === 0) this.batch(b, 20)
     if (this.lines.length) { if (this.tick % 10 === 0) this.wants(); this.cable() }
     if (this.vans.length && this.tick % 10 === 0) this.freight()
     if (this.tick % 6 === 0) this.walls(); if (big && this.tick % 8 === 0) this.notice()
     for (const i of this.crowded) this.crowd[i] = 0; this.crowded = []; this.quest = 30; this.tries = 200; const L = [this.carriers, this.vans]; for (const M of L) for (const c of M) if (c.b >= 0 && c.st !== 'idle' && c.st !== 'ride' && !c.eta && this.crowd[c.b]!++ === 0) this.crowded.push(c.b)
-    for (const M of L) for (const c of M) if (!big || c.b < 0 || this.hot[ckAt(xOf(c.b), yOf(c.b))]) { if (c.eta) this.wake(c); this.move(c) } else if (this.tick >= c.eta) this.glide(c)
+    for (const M of L) for (const c of M) if (this.valley.holds(c)) continue; else if (!big || c.b < 0 || this.hot[ckAt(xOf(c.b), yOf(c.b))]) { if (c.eta) this.wake(c); this.move(c) } else if (this.tick >= c.eta) this.glide(c)
   }
   // ---------- 視野外的簡化模擬 ----------
   /** 哪些區塊要完整模擬。畫面會告訴這裡鏡頭看著哪裡；沒說的時候全部完整 */
@@ -578,7 +586,7 @@ export class Sim {
   base(c: Carrier) { return c.post || c.home }
   /** 這條線派到礦山的人 */
   crew(l: Line): Carrier[] { return this.carriers.filter((c) => c.post === l.b) }
-  private ready2(l: Line): Carrier[] { const T = this.carriers.filter((c) => !c.post && c.a >= 0 && side(this.blds.get(c.home)!.x) === 0); return T.length < 3 ? [] : T.filter((c) => c.st !== 'ride' && this.steps(l.a, c.b) < FAR).sort((a, b) => +(a.st !== 'idle') - +(b.st !== 'idle') || +a.bike - +b.bike || this.steps(l.a, a.b) - this.steps(l.a, b.b)) }
+  private ready2(l: Line): Carrier[] { const T = this.carriers.filter((c) => !this.valley.holds(c) && !c.post && c.a >= 0 && side(this.blds.get(c.home)!.x) === 0); return T.length < 3 ? [] : T.filter((c) => c.st !== 'ride' && this.steps(l.a, c.b) < FAR).sort((a, b) => +(a.st !== 'idle') - +(b.st !== 'idle') || +a.bike - +b.bike || this.steps(l.a, a.b) - this.steps(l.a, b.b)) }
   /** 派一個人過去；兩邊車站都要接街道，他才走得到、也搬得到東西 */
   send(l: Line): Msg | null {
     const a = this.blds.get(l.a), b = this.blds.get(l.b); if (!a || !b) return msg('e.gone'); if (!this.access(a).length) return msg('e.goTown'); if (!this.access(b).length) return msg('e.goHill'); const c = this.ready2(l)[0]; if (!c) return msg('e.goNone')
@@ -628,14 +636,15 @@ export class Sim {
 
   // ---------- 存檔 ----------
   save(): Save {
-    return { ver: VER, tier: this.tier, ...(this.kept.size ? { kept: [...this.kept] } : {}), board: this.board.save(), ...(this.folk.told ? { folk: this.folk.save() } : {}), ...(this.decor.size ? { decor: [...this.decor] } : {}), cabins: this.cabins, lines: this.lines.map((l) => [l.a, l.b]), tick: this.tick, seed: this.geo.seed, home: this.geo.home, size: this.geo.size, ...(this.geo.bio === 'green' ? {} : { bio: this.geo.bio }), ...(this.phase ? { phase: this.phase } : {}), open: [...this.open], road: [...this.paved].sort((a, b) => a - b), order: this.order, got: this.got, riders: this.riders, made: { ...this.made }, zones: this.zones(true).map(({ id, use, name, policy, ids }) => ({ id, use, name, policy, ids })), zseq: this.zseq, fuses: this.plants.map((g) => ({ r: g.recipe, ids: g.ids })), seq: this.seq, carriers: this.carriers.map((c) => ({ home: c.home, bike: c.bike, v: c.v, ...(c.post ? { post: c.post } : {}) })),
+    return { ver: VER, valley: this.valley.save(), tier: this.tier, ...(this.kept.size ? { kept: [...this.kept] } : {}), board: this.board.save(), ...(this.folk.told ? { folk: this.folk.save() } : {}), ...(this.decor.size ? { decor: [...this.decor] } : {}), cabins: this.cabins, lines: this.lines.map((l) => [l.a, l.b]), tick: this.tick, seed: this.geo.seed, home: this.geo.home, size: this.geo.size, ...(this.geo.bio === 'green' ? {} : { bio: this.geo.bio }), ...(this.phase ? { phase: this.phase } : {}), open: [...this.open], road: [...this.paved].sort((a, b) => a - b), order: this.order, got: this.got, riders: this.riders, made: { ...this.made }, zones: this.zones(true).map(({ id, use, name, policy, ids }) => ({ id, use, name, policy, ids })), zseq: this.zseq, fuses: this.plants.map((g) => ({ r: g.recipe, ids: g.ids })), seq: this.seq, carriers: this.carriers.map((c) => ({ home: c.home, bike: c.bike, v: c.v, ...(c.post ? { post: c.post } : {}) })),
       blds: [...this.blds.values()].map((b) => { const inv = { ...b.inv }; for (const c of this.carriers) if (c.src === b.id && c.n) inv[c.item] += c.n; for (let f = 0; f < b.floors.length; f++) if (b.work[f]!.on) for (const [i, q] of DEFS[b.floors[f]!].in) inv[i] += q; const up = { ...b.up }; if (b.kind === 'depot') for (const c of this.vans) if (c.src === b.id && c.t0n) up[c.item] += c.t0n; for (const l of this.lines) for (const c of l.cabs) if (c.n && (c.p < 0.5 ? l.a : l.b) === b.id) up[c.item] += c.n; return { id: b.id, kind: b.kind, up, x: b.x, y: b.y, floors: [...b.floors], inv, first: b.first, v: b.v, rot: b.rot, solo: b.solo } }) }
   }
   static load(raw: Save): Sim {
-    const o = migrate(raw); if (!Array.isArray(o.blds) || o.blds[0]?.kind !== 'hall') throw new Error('bad save'); const s = new Sim(new Geo(o.seed ?? 7, o.home !== false, o.size ?? 8, o.bio)); s.phase = o.phase ?? 0; s.tier = o.tier ?? 1; s.kept = new Set(o.kept ?? []); for (const k of o.open ?? []) s.open.add(k); for (const i of o.road) if (s.geo.inside(xOf(i), yOf(i))) s.pave(i, 1)
+    const o = migrate(raw); if (!Array.isArray(o.blds) || o.blds[0]?.kind !== 'hall') throw new Error('bad save'); const s = new Sim(new Geo(o.seed ?? 7, o.home !== false, o.size ?? 8, o.bio)); if (o.valley) Object.assign(s.valley, structuredClone(o.valley)); s.phase = o.phase ?? 0; s.tier = o.tier ?? 1; s.kept = new Set(o.kept ?? []); for (const k of o.open ?? []) s.open.add(k); for (const i of o.road) if (s.geo.inside(xOf(i), yOf(i))) s.pave(i, 1)
     for (const q of o.blds) { if (!DEFS[q.kind]) throw new Error('unknown building'); const b = s.add(q.kind, q.x, q.y, q.id); b.floors = q.floors.slice(0, MAXF); b.work = b.floors.map(newWork); b.inv = { ...bag(), ...q.inv }; b.up = { ...bag(), ...q.up }; b.first = q.first; b.v = q.v; b.rot = (q.rot ?? 0) & 3; b.solo = !!q.solo }
     s.regroup([...s.blds.keys()]); for (const f of o.fuses ?? []) { const r = fuseOf(f.r), L = f.ids.map((i) => s.blds.get(i)); if (r && L.every((b) => b) && fits(r, L as Bld[], s.land)) s.weld(r, f.ids, false) }
     s.cabins = o.cabins ?? 0; for (const [a, b] of o.lines ?? []) { const A = s.blds.get(a), B = s.blds.get(b); if (A?.kind === 'station' && B?.kind === 'station') s.lines.push({ a, b, len: Math.hypot(A.x - B.x, A.y - B.y), cabs: [] }) } s.wire(); s.seq = o.seq; s.tick = o.tick; s.order = o.order; s.got = o.got; s.riders = o.riders; s.made = { ...bag(), ...o.made }; s.zoneL = (o.zones ?? []).map((z) => ({ ...z, mark: 0 })); s.zseq = o.zseq ?? 1; s.touch(); s.zones(true); s.ev = []; for (const c of o.carriers) if (s.blds.has(c.home)) s.spawn(c.home, c.bike, c.v, c.post && s.lines.some((l) => l.b === c.post) ? c.post : 0); s.board.load(o.board); s.folk.load(o.folk); for (const [i, k] of o.decor ?? []) if (DECORS.includes(k) && !s.occ[i] && !s.road[i]) s.decor.set(i, k); return s
   }
   why(w: Work, b: Bld): Msg { const j = w.st === 2 ? this.jam(b) : null; return w.st === 0 ? msg('w.run') : j?.k === 'store' ? msg('w.store', { i: `@i.${j.i}`, a: this.stock[j.i], b: this.store(j.i) }) : j ? msg('w.sated') : w.st === 2 ? msg('w.full') : w.miss ? msg('w.miss', { i: `@i.${w.miss}` }) : msg('w.wait') }
 }
+

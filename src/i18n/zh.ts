@@ -1,5 +1,27 @@
 /** 繁體中文字典：玩家看得到的字都放這裡。{x} 是代入值 */
 export const zh = {
+  'v6.link': "鋪 {n} 格・可通廣場",
+  'v6.local': "鋪 {n} 格・仍需接廣場",
+  'v6.done': "道路已接通廣場",
+  'v6.gap': "已鋪路，請繼續接到廣場",
+  'v6.title': "第一班車",
+  'v6.guide': "讓單車工坊通往廣場，交付一輛單車，再備妥兩根鋼管作修理件。",
+  'v6.rack': "窄貨架 2 格",
+  'v6.trailer': "拖架 3 格・限河堤",
+  'v6.bank': "河堤 30 秒",
+  'v6.hill': "舊坡道 20 秒",
+  'v6.market': "攤棚・每班送兩箱蔬果",
+  'v6.repair': "修車台・每班省 10 秒",
+  'v6.choose': "修理件已送達。挑一件帶回，另一件留待下次。",
+  'v6.auto': "鈴鈴申請接班・授權定期配送",
+  'v6.stop': "本班後停駛",
+  'v6.out': "去程・修理件 × 2",
+  'v6.back': "返程・設備裝載中",
+  'v6.service': "鈴鈴配送中",
+  'v6.waiting': "等待空閒騎士或工坊道路重連",
+  'v6.ticket': "首班票・鈴鈴・第 {n} 班・蔬果已交付 {f} 箱",
+  'v6.stock': "鋼管 {n}/2・單車 {b}・通路 {r}",
+  'v6.close': "收起",
   title: '齒輪谷', lang: '語言',
   'fl.town': '小鎮', 'fl.hill': '礦山', 'fl.wild': '新大陸', 'fl.tower': '展覽塔', 'fl.center': '市中心', 'fl.all': '看全景', 'fl.hide': '收起介面', 'fl.show': '打開介面', 'fl.wait': '正在蓋…', 'fl.spots': '看點', 'fl.cities': '城市',
   'fx.night': '天黑／天亮',
@@ -210,3 +232,4 @@ export const zh = {
   'h.last': '最終目標：鎮公所 9 級，開放環球展覽塔',
 } as const
 export type Key = keyof typeof zh
+

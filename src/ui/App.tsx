@@ -203,15 +203,49 @@ function Won() {
 function Debug() { const on = ui((q) => q.debug); ui((q) => q.rev); return on ? <pre className="dbg">{game.scene.perf.lines().map(([k, v]) => `${k.padEnd(18)}${v}`).join('\n')}</pre> : null }
 /** 示範小鎮才有的按鈕：直接跳到晚上或白天 */
 const Dusk = () => <div className="fines"><button className="p" onClick={() => game.scene.dusk()}>{t('fx.night')}</button></div>
+function Departure() {
+  const [open, show] = useState(false)
+  const s = game.sim, v = s.valley
+  if (!s.geo.home || s.order < 3) return null
+  const update = () => { game.bump(); void game.save() }
+  const bikes = s.carriers.filter(c => c.bike && !c.post).length
+  const station = open && v.station(s)
+  const ready = station && bikes && s.stock.tube >= 2
+  return <div style={{pointerEvents:'auto'}}>
+    <button className="p" aria-expanded={open} onClick={() => show(!open)}>{t(open ? 'v6.close' : 'v6.title')} {v.ticket ? '✓' : v.leg === 'choose' ? '!' : ''}</button>
+    {open && <section className="p" style={{position:'fixed',top:'16%',left:'50%',transform:'translateX(-50%)',width:'min(360px,90vw)',maxHeight:'66dvh',overflowY:'auto',display:'grid',gap:8,padding:16,whiteSpace:'normal',background:'#fff4d9',color:'#423221',zIndex:20}}>
+      <strong>{t('v6.title')}</strong>
+      {v.ticket && <button className="p" onClick={() => {show(false); game.focus(s.blds.has(v.ticket!.shop) ? v.ticket!.shop : s.hall.id)}}>
+        {t('v6.ticket',{n:v.runs,f:v.food})} · {t(v.ticket.road === 'bank' ? 'v6.bank' : 'v6.hill')}
+      </button>}
+      {v.market && <span>✓ {t('v6.market')}</span>}
+      {v.repair && <span>✓ {t('v6.repair')}</span>}
+      {v.leg === 'ready' && !(v.market && v.repair) && <>
+        <span>{t('v6.guide')}</span>
+        <span>{t('v6.stock',{n:s.stock.tube,b:bikes,r:station ? '✓' : '×'})}</span>
+        {([2,3] as const).map(n => <button className="p" key={n} aria-pressed={v.rack === n} onClick={() => {v.rack=n; update()}}>{v.rack === n && '✓ '}{t(n === 2 ? 'v6.rack' : 'v6.trailer')}</button>)}
+        {(['hill','bank'] as const).map(r => <button className="p yes" key={r} disabled={!ready || r === 'hill' && v.rack === 3} onClick={() => {if(v.depart(s,r)) update()}}>{t(r === 'hill' ? 'v6.hill' : 'v6.bank')}</button>)}
+      </>}
+      {v.leg === 'choose' && <>
+        <span>{t('v6.choose')}</span>
+        {(['market','repair'] as const).map(k => !v[k] && <button className="p yes" key={k} onClick={() => {if(v.take(k)) update()}}>{t(k === 'market' ? 'v6.market' : 'v6.repair')}</button>)}
+      </>}
+      {v.leg !== 'ready' && v.leg !== 'choose' && <span>{v.waiting ? t('v6.waiting') : t(v.leg === 'out' ? 'v6.out' : v.leg === 'back' ? 'v6.back' : 'v6.service') + ' · ' + Math.ceil(v.left/20) + 's'}</span>}
+      {(v.market || v.repair) && <button className="p" onClick={() => {v.auto=!v.auto; update()}}>{t(v.auto ? 'v6.stop' : 'v6.auto')}</button>}
+    </section>}
+  </div>
+}
+
 export function App() {
   const el = useRef<HTMLDivElement>(null), s = ui(), once = useRef(false); useEffect(() => { if (once.current) return; once.current = true; game.start(el.current!).catch((e) => ui.setState({ fatal: String(e?.message ?? e) })) }, [])
   return <><div ref={el} className="stage" />
     {!s.ready && <div className="boot"><img className="hero" src="./a/c_hero.webp" alt="" draggable={false} /><h1>{t('title')}</h1><p>{s.fatal || t('u.boot')}</p>{!s.fatal && <i className="bar"><i style={{ width: `${s.load * 100}%` }} /></i>}</div>}
     {FULL && s.ready && !s.atlas && <Tour />}{s.ready && !s.intro && !s.bare && <div className={`hud ${s.touch ? 'touch' : ''}`}>
-      <div className="tl"><CityTag />{!FULL && <><div className="line1"><Top /><Heart /><AimBar /></div><div className="jobs"><Order /><Board /></div><Ready /></>}</div>
+      <div className="tl"><CityTag />{!FULL && <><div className="line1"><Top /><Heart /><AimBar /><Departure /></div><div className="jobs"><Order /><Board /></div><Ready /></>}</div>
       <div className="tr"><div className="top"><button className="p sq" onClick={() => ui.setState({ speed: s.speed ? 0 : 1 })} aria-label={t(s.speed ? 'u.pause' : 'u.resume')}><I n={s.speed ? 'pause' : 'play'} /></button>{[1, 2, 4].map((v) => <button key={v} className={`p sq ${s.speed === v ? 'on' : ''}`} aria-pressed={s.speed === v} onClick={() => ui.setState({ speed: v })}>{v}×</button>)}<button className="p sq" onClick={() => ui.setState({ menu: true })} aria-label={t('u.menu')}><I n="menu" /></button></div>
         <div className="zoom"><button className="p sq go2" onClick={() => game.home()} aria-label={t('u.home')}><I n="home" /></button>{game.sim.hill && game.sim.geo.home && <button className="p sq go2" onClick={() => game.hill()} aria-label={t('u.hill')}><I n="hill" /></button>}{game.sim.hill && <button className={`p sq go2 ${s.zmap ? 'on' : ''}`} onClick={() => game.zoneMap()} aria-pressed={s.zmap} aria-label={t('z.map')} title={t('z.map')}><I n="zone" /></button>}{game.world.open && <button className="p sq go2 map" onClick={() => game.atlas()} aria-label={t('r.map')} title={t('r.map')}><I n="globe" /></button>}{game.sim.wide && game.sim.geo.home && <button className="p sq go2" onClick={() => game.wild()} aria-label={t('u.wild')} title={t('u.wild')}><I n="flag" /></button>}<button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 0.75)} aria-label={t('u.out')}><I n="minus" /></button><button className="p sq" onClick={() => game.scene.zoomAt(game.scene.w / 2, game.scene.h / 2, 1.333)} aria-label={t('u.in')}><I n="plus" /></button></div></div>
       {DEMO && <Dusk />}<Inspector /><Land /><Zones /><Flow />{!FULL && <Folk />}<div className="bot">{!FULL && <><Acts /><Dock /></>}</div></div>}
     {s.ready && s.atlas && <Atlas />}{!s.finale && <Reward />}{!s.finale && <HallUp />}{!s.finale && !s.stage && s.reward === null && <MarkUp />}{s.debug && <Debug />}
     {s.ready && !s.intro && <Talk />}<Menu /><Story /><Book /><Aims />{s.ready && <Intro />}<Finale /><Gate />{s.ready && !s.intro && <SaveBar />}<div className="toasts" role="status">{s.toasts.map((q) => <div key={q.id} className={`p ${q.bad ? 'no' : ''}`}>{tm(q.m)}</div>)}</div></>
 }
+

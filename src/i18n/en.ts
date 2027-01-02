@@ -1,6 +1,28 @@
 import type { Key } from './zh'
 /** English dictionary. Building names are capitalised everywhere. */
 export const en: Record<Key, string> = {
+  'v6.link': "{n} tiles to town network",
+  'v6.local': "{n} tiles · still isolated",
+  'v6.done': "Connected to the plaza",
+  'v6.gap': "Road placed. Continue to the plaza.",
+  'v6.title': "First departure",
+  'v6.guide': "Connect the bicycle workshop to the plaza, deliver a bike and stock two pipes for repairs.",
+  'v6.rack': "Rack · 2 slots",
+  'v6.trailer': "Trailer · 3 slots, river only",
+  'v6.bank': "River · 30s",
+  'v6.hill': "Slope · 20s",
+  'v6.market': "Market · deliver two crates per run",
+  'v6.repair': "Workshop · save 10s per run",
+  'v6.choose': "Parts delivered. Pick one load and return later for the other.",
+  'v6.auto': "Let Ling take over scheduled deliveries",
+  'v6.stop': "Stop after current run",
+  'v6.out': "Outbound · 2 parts",
+  'v6.back': "Returning with equipment",
+  'v6.service': "Ling on duty",
+  'v6.waiting': "Waiting for an idle cyclist or a connected workshop",
+  'v6.ticket': "First ticket · Ling · {n} runs · {f} crates delivered",
+  'v6.stock': "Pipes {n}/2 · Bikes {b} · Link {r}",
+  'v6.close': "Close",
   title: 'Gearvale', lang: 'Language',
   'fl.town': 'Old town', 'fl.hill': 'Mountain', 'fl.wild': 'New land', 'fl.tower': 'Expo Tower', 'fl.center': 'City centre', 'fl.all': 'Whole map', 'fl.hide': 'Hide menus', 'fl.show': 'Show menus', 'fl.wait': 'Building…', 'fl.spots': 'Places', 'fl.cities': 'Cities',
   'fx.night': 'Night / day',
@@ -203,3 +225,4 @@ export const en: Record<Key, string> = {
   'k.deco': 'Decor', 'dc.leaf': 'Tree', 'dc.pine': 'Pine', 'dc.pink': 'Blossom Tree', 'dc.bloom': 'Hydrangea', 'dc.tulip': 'Tulips', 'dc.bench': 'Bench', 'dc.lamp': 'Street Lamp', 't.decor': 'Click the grass to place: {d}', 't.decorOk': 'Place here: {d}', 't.delD': 'Remove {n} decorations',
   'h.last': 'Final goal: Town Hall level 9 unlocks the World Expo Tower',
 }
+

@@ -202,7 +202,11 @@ export class Game {
         const B = tool.ids.map((i) => s.blds.get(i)).filter((b): b is Bld => !!b), L = spin(B, this.rot), X = Math.min(...L.map((b) => b.x)), Y = Math.min(...L.map((b) => b.y)), W = Math.max(...L.map((b) => b.x + b.n)) - X, H = Math.max(...L.map((b) => b.y + b.n)) - Y, dx = h[0] - ((W - 1) >> 1) - X, dy = h[1] - ((H - 1) >> 1) - Y
         const to: Spot[] = L.map((b) => ({ id: b.id, x: b.x + dx, y: b.y + dy, rot: this.sim.turns(B[0]!.kind) ? b.rot : 0 })), set: Shade[] = to.map((q, i) => ({ ...B[i]!, ...q })), why = s.canMove(to), join = why || B[0]!.kind !== 'house' ? null : s.preview(set); ok = !why; bad = !!why
         m = why ?? (join && join.lots.length > B.length ? msg('t.join', { c: `@c.${join.c.shape}`, n: join.lots.length }) : msg('t.moveOk')); g = { k: 'set', set, ok, join }; if (ok) this.plan = () => s.relocate(to)
-      } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = this.sim.geo.inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !this.sim.geo.fix[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (this.sim.geo.inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? s.noPath(idx(...a!), idx(...h)) : a ? (n ? msg('t.roadN', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => s.addRoad(p) }
+      } else if (tool.k === 'road') { const a = this.drag ?? this.anchor, p = this.sim.geo.inside(...h) ? (a ? s.plan(idx(...a), idx(...h)) : !s.occ[idx(...h)] && !this.sim.geo.fix[idx(...h)] ? [idx(...h)] : []) : null; const n = p ? p.filter((i) => !s.walk(i)).length : 0; ok = !!a && n > 0; bad = !!a && !p; g = { k: 'road', path: p ?? (this.sim.geo.inside(...h) ? [idx(...h)] : []), ok: !bad }; m = bad ? s.noPath(idx(...a!), idx(...h)) : a ? (n ? msg(p && s.townRoad(p) ? 'v6.link' : 'v6.local', { n }) : p && p.length > 1 ? msg('t.roadSame') : msg('t.roadTo')) : msg('t.roadFrom'); if (ok && p) this.plan = () => {
+        const err = s.addRoad(p)
+        if (!err) say(p.some(i => s.walk(i) && s.access(s.hall).some(j => s.net(i) === s.net(j))) ? 'v6.done' : 'v6.gap')
+        return err
+      } }
       else { const a = this.drag ?? this.anchor ?? h, [L, R, D] = this.inRect(a, h); g = { k: 'rect', x0: a[0], y0: a[1], x1: h[0], y1: h[1] }; ok = L.length + R.length + D.length > 0; m = ok && !L.length && !R.length ? msg('t.delD', { n: D.length }) : ok ? msg(R.length ? (L.length ? 't.delBR' : 't.delB') : 't.delR', { b: R.length, r: L.length }) : msg('e.delNone'); if (ok) this.plan = () => { let e: Msg | null = null; for (const id of R) e = s.remove(id) ?? e; s.delRoad(L); s.delDecor(D); return e } }
     } else if (tool) { const e = tool.k === 'bld' ? s.short(tool.kind) : null; bad = !!e; m = e ?? (tool.k === 'road' ? msg('t.roadHow') : tool.k === 'del' ? msg('t.delHow') : tool.k === 'move' ? msg('t.moveHow') : tool.k === 'deco' ? msg('t.decor', { d: `@dc.${tool.d}` }) : msg(`n.${tool.kind}`)) }
     this.scene.ghost(g); const p = m ? { m, ok, bad } : null; if (JSON.stringify(p) !== JSON.stringify(ui.getState().pending)) ui.setState({ pending: p })
@@ -273,3 +277,4 @@ export class Game {
 }
 export const game = new Game()
 export { HOUSE_INGOTS, STATION_TUBES }
+
